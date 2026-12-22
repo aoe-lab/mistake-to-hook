@@ -1,0 +1,4 @@
+node_modules/
+docs/plans/
+.DS_Store
+.mistake-to-hook/
