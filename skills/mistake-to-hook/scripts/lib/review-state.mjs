@@ -1,0 +1,91 @@
+// Decides which step a draft check may take next. Nothing here trusts the model's memory.
+import fs from 'node:fs';
+import { sha256 } from '../runtime/engine.mjs';
+import { inHome, readJson, safeId, writeFile, writeJson } from './store.mjs';
+
+export const MAX_REVISIONS = 2;
+const MODES = ['deny', 'ask', 'note'];
+const KINDS = ['syntax', 'unauthorized'];
+const CLIENTS = ['claude', 'codex', 'antigravity', 'pi'];
+
+const file = (id, name) => inHome('drafts', safeId(id), name);
+export const readSource = (id) => fs.readFileSync(file(id, 'check.js'), 'utf8');
+export const readMeta = (id) => readJson(file(id, 'meta.json'));
+export const readState = (id) => readJson(file(id, 'state.json'));
+const save = (id, state) => { writeJson(file(id, 'state.json'), state); return state; };
+
+/** Covers the script and everything the reviewer and the user agree to with it. */
+export const contentHash = (source, meta) => sha256(JSON.stringify([source, meta]));
+
+export function validateDraft(d) {
+  const fail = (m) => { throw new Error(`invalid draft: ${m}`); };
+  safeId(d.id);
+  if (!d.title || !d.problem || !d.source) fail('title, problem and source are required');
+  if (!MODES.includes(d.mode)) fail(`mode must be one of ${MODES.join(', ')}`);
+  if (!KINDS.includes(d.kind)) fail(`kind must be one of ${KINDS.join(', ')}`);
+  if (!Array.isArray(d.clients) || !d.clients.length || d.clients.some((c) => !CLIENTS.includes(c))) fail(`clients must list some of ${CLIENTS.join(', ')}`);
+  if (!Array.isArray(d.types) || !d.types.length || d.types.some((t) => !['shell', 'edit'].includes(t))) fail('types must list "shell", "edit" or both');
+  if (d.kind === 'unauthorized' && !d.words?.length) fail('an unauthorized check needs words to find what the user said');
+  if (!Array.isArray(d.known)) fail('known must list the operation ids of past occurrences');
+  if (d.errorPattern) { try { RegExp(d.errorPattern); } catch { fail('errorPattern is not a valid pattern'); } }
+  const ex = d.examples ?? [];
+  if (!ex.some((e) => e.expect === 'hit') || !ex.some((e) => e.expect === 'pass')) fail('examples need at least one "hit" and one "pass"');
+  for (const e of ex) if (!e.op?.type || !e.op?.client) fail('each example needs op.client and op.type');
+}
+
+/** Stores a new draft, or a revision of one that was sent back. */
+export function saveDraft(d, runId) {
+  validateDraft(d);
+  const { source, ...meta } = { ...d, words: d.words ?? [], errorPattern: d.errorPattern ?? null, run: runId };
+  const old = readJson(file(d.id, 'state.json'), null);
+  if (old?.stage === 'dropped') throw new Error(`"${d.id}" was dropped after ${MAX_REVISIONS} revisions`);
+  writeFile(file(d.id, 'check.js'), source);
+  writeJson(file(d.id, 'meta.json'), meta);
+  return save(d.id, { stage: 'draft', hash: contentHash(source, meta), rejections: old?.stage === 'installed' ? 0 : old?.rejections ?? 0, session: old?.stage === 'installed' ? null : old?.session ?? null, history: old?.history ?? [], verdicts: {} });
+}
+
+/** Loads a draft and returns it to "draft" when its content no longer matches what was reviewed. */
+export function load(id) {
+  const source = readSource(id); const meta = readMeta(id); let state = readState(id);
+  const hash = contentHash(source, meta);
+  if (state.stage !== 'dropped' && state.hash !== hash) state = save(id, { ...state, stage: 'draft', hash, verdicts: {}, history: [...state.history, { at: new Date().toISOString(), event: 'content changed' }] });
+  return { source, meta, state };
+}
+
+export function requireStage(id, stages, action) {
+  const d = load(id);
+  if (!stages.includes(d.state.stage)) throw new Error(`cannot ${action} "${id}": it is at "${d.state.stage}", expected ${stages.map((s) => `"${s}"`).join(' or ')}`);
+  return d;
+}
+
+export function reject(id, by, reasons) {
+  const { state } = load(id);
+  const rejections = state.rejections + 1;
+  return save(id, { ...state, rejections, stage: rejections > MAX_REVISIONS ? 'dropped' : 'draft', verdicts: {}, history: [...state.history, { at: new Date().toISOString(), event: 'rejected', by, reasons }] });
+}
+
+const STAGE_BEFORE = { safety: 'draft', effect: 'replayed' };
+
+/** Records a reviewer's verdict: { pass, reasons, judged?, missedReason? }. */
+export function recordVerdict(id, stage, verdict, session) {
+  if (!STAGE_BEFORE[stage]) throw new Error('stage must be "safety" or "effect"');
+  const { state } = requireStage(id, [STAGE_BEFORE[stage]], `record the ${stage} review of`);
+  if (stage === 'safety' && state.scanned !== state.hash) throw new Error(`run the local scan of "${id}" first`);
+  if (!session) throw new Error('the reviewer session id is required');
+  if (stage === 'effect' && state.session !== session) {
+    save(id, { ...state, stage: 'draft', session: null, verdicts: {} });
+    throw new Error('the effect review must continue the safety review session; the check went back to the safety review');
+  }
+  const wellFormed = verdict && typeof verdict.pass === 'boolean' && Array.isArray(verdict.reasons) && verdict.reasons.length > 0 && verdict.reasons.every((r) => typeof r === 'string');
+  if (!wellFormed) return reject(id, stage, ['the verdict was not in the required format']);
+  if (!verdict.pass) { save(id, { ...state, session }); return reject(id, stage, verdict.reasons); }
+  if (stage === 'effect') {
+    const r = readJson(file(id, 'replay.json'));
+    if (r.hash !== state.hash) throw new Error(`replay "${id}" again: its content changed`);
+    if (r.missed.length && !verdict.missedReason) return reject(id, stage, [`${r.missed.length} known occurrence(s) were missed and the verdict gives no reason`]);
+  }
+  return save(id, { ...state, session, stage: stage === 'safety' ? 'safe' : 'ready', verdicts: { ...state.verdicts, [stage]: verdict } });
+}
+
+export const markScanned = (id) => { const { state } = load(id); return save(id, { ...state, scanned: state.hash }); };
+export const setStage = (id, stage) => { const { state } = load(id); return save(id, { ...state, stage }); };
