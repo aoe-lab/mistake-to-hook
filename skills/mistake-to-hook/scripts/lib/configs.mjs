@@ -1,0 +1,95 @@
+// Where each client keeps its hooks, and how this project's single entry looks there.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+export const TIMEOUT_SECONDS = 10;
+const NAME = 'mistake-to-hook';
+const MATCHERS = { claude: 'Bash|PowerShell|Write|Edit|NotebookEdit', codex: '^(Bash|apply_patch)$', antigravity: '^(run_command|write_file|edit_file)$' };
+const windows = process.platform === 'win32';
+
+export function configFile(client, level, project, { home = os.homedir(), env = process.env } = {}) {
+  const user = level === 'user';
+  if (client === 'claude') return user ? path.join(env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'settings.json') : path.join(project, '.claude', 'settings.json');
+  if (client === 'codex') return user ? path.join(env.CODEX_HOME || path.join(home, '.codex'), 'hooks.json') : path.join(project, '.codex', 'hooks.json');
+  if (client === 'antigravity') return user ? path.join(home, '.gemini', 'config', 'hooks.json') : path.join(project, '.agents', 'hooks.json');
+  if (client === 'pi') return user ? path.join(env.PI_CODING_AGENT_DIR || path.join(home, '.pi', 'agent'), 'extensions', `${NAME}.js`) : path.join(project, '.pi', 'extensions', `${NAME}.js`);
+  throw new Error(`unknown client "${client}"`);
+}
+
+/** Prefers a link on PATH that leads to this Node.js, because it survives upgrades. */
+export function nodePath(env = process.env) {
+  for (const dir of (env.PATH ?? '').split(path.delimiter)) {
+    if (!path.isAbsolute(dir) || /fnm_multishells|[\\/]node_modules[\\/]/.test(dir)) continue;
+    const file = path.join(dir, windows ? 'node.exe' : 'node');
+    try { if (fs.realpathSync(file) === fs.realpathSync(process.execPath)) return file; } catch { /* not here */ }
+  }
+  return process.execPath;
+}
+
+const quote = (s) => `"${s.replace(/(["\\$`])/g, windows ? '$1' : '\\$1')}"`;
+
+/** The entry for a client. Project entries contain no path of this computer. */
+export function entryFor(client, level, dir, node = nodePath()) {
+  const user = level === 'user';
+  const hook = path.join(dir, 'runtime', 'hook.mjs');
+  if (client === 'pi') return `// Added by Mistake to Hook. Ask your agent to uninstall it, or delete this file.\nexport { default } from ${JSON.stringify(user ? path.join(dir, 'runtime', 'pi-extension.js') : '../../.mistake-to-hook/runtime/pi-extension.js')};\n`;
+  if (client === 'claude') return { matcher: MATCHERS.claude, hooks: [{ type: 'command', command: user ? node : 'node', args: [user ? hook : '${CLAUDE_PROJECT_DIR}/.mistake-to-hook/runtime/hook.mjs', 'claude'], timeout: TIMEOUT_SECONDS }] };
+  const handler = { type: 'command', timeout: TIMEOUT_SECONDS };
+  if (user) handler.command = `${windows ? 'node' : quote(node)} ${quote(hook)} ${client}`;
+  else if (client === 'codex') Object.assign(handler, { command: 'node "$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.mistake-to-hook/runtime/hook.mjs" codex', commandWindows: 'node .mistake-to-hook/runtime/hook.mjs codex' });
+  else handler.command = 'node .mistake-to-hook/runtime/hook.mjs antigravity';
+  return { matcher: MATCHERS[client], hooks: [handler] };
+}
+
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+function parse(text, file) {
+  let data;
+  try { data = JSON.parse(text); } catch (e) { throw new Error(`${file} is not valid JSON, so nothing was changed: ${e.message}`); }
+  if (!isObject(data)) throw new Error(`${file} does not contain a JSON object, so nothing was changed`);
+  return data;
+}
+const print = (data, before) => {
+  const indent = /^[ \t]+(?=")/m.exec(before ?? '')?.[0] ?? '  ';
+  const text = JSON.stringify(data, null, indent) + (before === null || before.endsWith('\n') ? '\n' : '');
+  return before?.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text;
+};
+const isOurs = (group, dir) => isObject(group) && Array.isArray(group.hooks) && group.hooks.some((h) => {
+  const text = [h?.command, ...(Array.isArray(h?.args) ? h.args : [])].join(' ').replace(/\\+/g, '/');
+  return text.includes('.mistake-to-hook/runtime/hook.mjs') || text.includes(`${dir.replace(/\\+/g, '/')}/runtime/hook.mjs`);
+});
+
+/** Text of the config with the entry added last, or updated in place. `before` is null for a new file. */
+export function addEntry(client, before, entry, dir, file) {
+  if (client === 'pi') { if (before !== null && !before.startsWith('// Added by Mistake to Hook.')) throw new Error(`${file} exists and was not created by Mistake to Hook`); return { text: entry, created: [] }; }
+  const data = before === null ? {} : parse(before, file);
+  if (client === 'antigravity') { data[NAME] = { ...(isObject(data[NAME]) ? data[NAME] : {}), PreToolUse: [entry] }; return { text: print(data, before), created: [] }; }
+  const created = [];
+  if (data.hooks === undefined) { data.hooks = {}; created.push('hooks'); }
+  if (!isObject(data.hooks)) throw new Error(`"hooks" in ${file} is not an object, so nothing was changed`);
+  if (data.hooks.PreToolUse === undefined) { data.hooks.PreToolUse = []; created.push('PreToolUse'); }
+  if (!Array.isArray(data.hooks.PreToolUse)) throw new Error(`"PreToolUse" in ${file} is not a list, so nothing was changed`);
+  const list = data.hooks.PreToolUse; const at = list.findIndex((g) => isOurs(g, dir));
+  if (at < 0) list.push(entry); else if (JSON.stringify(list[at]) !== JSON.stringify(entry)) list[at] = entry; else return { text: before, created };
+  return { text: print(data, before), created };
+}
+
+/** Text without the entry; null means the file should be deleted. `created` lists what the installation added around it. */
+export function removeEntry(client, before, dir, file, created = ['file', 'hooks', 'PreToolUse']) {
+  if (before === null) return { text: null, found: false, shifted: false };
+  if (client === 'pi') return before.startsWith('// Added by Mistake to Hook.') ? { text: null, found: true, shifted: false } : { text: before, found: false, shifted: false };
+  const data = parse(before, file); let found = false; let shifted = false;
+  if (client === 'antigravity') { found = NAME in data; delete data[NAME]; } else {
+    const list = data.hooks?.PreToolUse;
+    if (Array.isArray(list)) {
+      const at = list.findIndex((g) => isOurs(g, dir)); found = at >= 0; shifted = found && at < list.length - 1;
+      if (found) list.splice(at, 1);
+      if (found && !list.length && created.includes('PreToolUse')) delete data.hooks.PreToolUse;
+      if (found && !Object.keys(data.hooks).length && created.includes('hooks')) delete data.hooks;
+    }
+  }
+  if (!found) return { text: before, found, shifted };
+  return { text: created.includes('file') && !Object.keys(data).length ? null : print(data, before), found, shifted };
+}
+
+export const hasEntry = (client, before, dir, file) => removeEntry(client, before, dir, file).found;
