@@ -66,3 +66,9 @@ test('excluded projects are not replayed', async () => {
   const run = await agreedRun(h, { excludeProjects: ['/b'] }); makeSafe(draft(), run); const r = replay('zsh-glob');
   assert.equal(r.operations, 1); assert.doesNotMatch(JSON.stringify(r), /SECRETWORD/);
 });
+
+test('an error followed by a successful command still counts as an occurrence', async () => {
+  const h = home(); claudeSession(h, 's1', '/p', ['x', { ...noMatch('q*'), cmd: 'ls q*; echo done', fail: false }]);
+  const run = await agreedRun(h); makeSafe(draft(), run); const r = replay('zsh-glob');
+  assert.deepEqual([r.correct.length, r.pending.length], [1, 0]);
+});

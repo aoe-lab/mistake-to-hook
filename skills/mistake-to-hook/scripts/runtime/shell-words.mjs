@@ -1,18 +1,34 @@
 // A small POSIX-style lexer: splits a command line into simple commands and words,
 // so checks do not match text inside quotes, comments or here-documents.
+const KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '{', '!', 'time']);
 const OPERATORS = ['&&', '||', ';;', '|&', ';', '|', '&', '\n', '(', ')'];
 
-export function parseShell(source) {
+/** Folder after a "cd": a path relative to the start folder, an absolute one, or null when it cannot be known. */
+function changeFolder(folder, words) {
+  const to = words[1];
+  if (words[0].value !== 'cd' || words.length !== 2 || to.dynamic || !to.value || to.value.startsWith('-') || /[*?[\]]/.test(to.value) || (to.quoted && to.value.startsWith('~'))) return null;
+  if (/^(?:~|[\\/]|[A-Za-z]:[\\/])/.test(to.value)) return to.value;
+  return folder === null ? null : folder ? `${folder}/${to.value}` : to.value;
+}
+
+/** Every command carries `folder`: where it runs, as described at changeFolder; '' is the start folder. */
+export function parseShell(source, startFolder = '') {
   const src = String(source ?? '');
   const commands = [];
   let words = [];
   let word = null;
   let i = 0;
   const heredocs = [];
+  let folder = startFolder;
+  let alternative = false; // the command follows "||", so it may not run
+  const outer = [];
   const ensure = () => (word ??= { value: '', glob: false, dynamic: false, quoted: false });
   const endWord = () => { if (word) { words.push(word); word = null; } };
-  const endCommand = () => { endWord(); if (words.length) commands.push({ words }); words = []; };
-  const nested = (text) => { for (const c of parseShell(text).commands) commands.push({ ...c, nested: true }); };
+  const endCommand = () => { endWord(); while (words.length && !words[0].quoted && KEYWORDS.has(words[0].value)) words.shift(); if (words.length) {
+    commands.push({ words, folder });
+    if (['cd', 'pushd', 'popd'].includes(words[0].value)) folder = alternative ? null : changeFolder(folder, words);
+  } words = []; };
+  const nested = (text) => { for (const c of parseShell(text, folder).commands) commands.push({ ...c, nested: true }); };
   const substitution = () => { // at "$("; returns the inner text and moves past the closing parenthesis
     let depth = 1; let j = i + 2; let q = '';
     for (; j < src.length && depth > 0; j++) {
@@ -57,7 +73,9 @@ export function parseShell(source) {
     }
     const op = OPERATORS.find((o) => src.startsWith(o, i));
     if (op) {
-      endCommand(); i += op.length;
+      endCommand(); i += op.length; alternative = op === '||';
+      if (op === '(') outer.push(folder);
+      if (op === ')' && outer.length) folder = outer.pop();
       if (op === '\n') {
         for (const h of heredocs.splice(0)) {
           while (i < src.length) {

@@ -1,3 +1,4 @@
+import { parseShell } from '../skills/mistake-to-hook/scripts/runtime/shell-words.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -71,7 +72,7 @@ test('a failing check does not disable the others, in either order', () => {
 });
 
 test('hitting both kinds tells the agent to stop, never to retry', () => {
-  const r = runHook(installed([GLOB, MERGE]), 'claude', hookInput('claude', 'gh pr merge 12 && ls foo*', tempDir()));
+  const r = runHook(installed([GLOB, MERGE]), 'claude', hookInput('claude', 'ls foo* && gh pr merge 12', tempDir()));
   assert.equal(decision(r), 'deny');
   const reason = r.json.hookSpecificOutput.permissionDecisionReason;
   assert.match(reason, /Stop here/); assert.doesNotMatch(reason, /try again/);
@@ -125,4 +126,25 @@ test('pi: denies without a UI, asks with one, and survives its own errors', asyn
   fs.writeFileSync(path.join(dir, 'registry.json'), '{');
   assert.equal(await call('gh pr merge 1', ctx(true)), undefined);
   assert.match(told.at(-1), /did not check/);
+});
+
+test('shell keywords in front of a command are skipped, quoted words are not', () => {
+  const first = (c) => parseShell(c).commands.map((x) => x.words[0].value);
+  assert.deepEqual(first('if gh pr merge 1; then { ls; }; fi'), ['gh', 'ls', '}', 'fi']);
+  assert.deepEqual(first("'if' x"), ['if']);
+});
+
+test('every command knows its folder after cd, or that it is unknown', () => {
+  const folders = (c) => parseShell(c).commands.filter((x) => x.words[0].value === 'ls').map((x) => x.folder);
+  for (const [command, expected] of [
+    ['ls', ['']], ['cd a && ls; cd b; ls', ['a', 'a/b']], ['cd /x/y && cd .. && ls', ['/x/y/..']], ['cd "a b"; ls', ['a b']], ['cd ~/a && ls', ['~/a']],
+    ['(cd a && ls); ls', ['a', '']], ['cd "$D" && ls; cd /x; ls', [null, '/x']], ['cd - ; ls', [null]], ['cd a || cd b; ls', [null]], ['cd a; echo $(cd b; ls); ls', ['a/b', 'a']],
+  ]) assert.deepEqual(folders(command), expected, command);
+});
+
+test('an unmatched wildcard is found in the folder the command runs in', () => {
+  const cwd = tempDir(); fs.mkdirSync(path.join(cwd, 'sub')); fs.writeFileSync(path.join(cwd, 'sub/foo1'), '');
+  const status = (command) => runCheck(GLOB.source, { client: 'claude', type: 'shell', command, files: [], cwd, shell: 'zsh' }).status;
+  assert.equal(status('cd sub && ls foo*'), 'pass'); assert.equal(status('ls foo*'), 'hit'); assert.equal(status('cd sub && ls bar*'), 'hit');
+  assert.equal(status('cd "$X" && ls bar*'), 'pass'); assert.equal(status('touch bar1 && ls bar*'), 'pass');
 });

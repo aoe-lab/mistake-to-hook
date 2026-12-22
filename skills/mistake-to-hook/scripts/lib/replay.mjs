@@ -12,7 +12,7 @@ export const readReplay = (id) => readJson(replayFile(id));
 /** File answers that the recorded error itself proves. Everything else is unknown. */
 function historyFiles(op, used) {
   const missing = new Set([...op.output.matchAll(/no matches found: (.+)/g)].map((m) => m[1].trim()));
-  return { exists: () => undefined, glob: (p) => { if (missing.has(p)) { used.estimated = true; return []; } return undefined; } };
+  return { exists: () => undefined, glob: (p, cwd, written) => { if (missing.has(written)) { used.estimated = true; return []; } return undefined; } };
 }
 
 /** File answers from the list an example declares. */
@@ -48,7 +48,7 @@ export function replay(id) {
   const buckets = { correct: [], missed: [], pending: [], undetermined: [], errors: [] };
   const used = { estimated: false }; const times = []; let normal = 0;
   for (const o of ops) {
-    const target = known.has(o.ref) || (pattern && o.ok === false && pattern.test(o.output));
+    const target = known.has(o.ref) || (pattern && pattern.test(o.output)); // the error may be followed by a command that succeeds
     const start = performance.now();
     const r = runCheck(source, o, { files: historyFiles(o, used) });
     times.push(performance.now() - start);

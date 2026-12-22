@@ -18,13 +18,13 @@ Return `null` to let it through, or a sentence that says what is wrong. For a mi
 **`op`**: `client`, `type` (`"shell"` or `"edit"`), `command`, `files` (`[{ path, text }]`, where `text` is only the new text), `cwd`, `shell` (`"zsh"`, `"bash"`, …, or `"unknown"`).
 
 **`tools`**
-- `exists(path)` → true or false.
-- `glob(pattern)` → matching paths, or `null` if it cannot tell. Treat `null` as "let it through".
-- `shell(command)` → `{ commands: [{ words: [{ value, glob, dynamic, quoted }], nested? }] }`. Use this instead of splitting text: `echo "git push --force"` must not match. `glob` means an unquoted pattern, `dynamic` means the value holds a variable or substitution.
+- `exists(path, folder?)` → true or false, or `null` if it cannot tell.
+- `glob(pattern, folder?)` → matching paths, or `null` if it cannot tell. Treat `null` as "let it through".
+- `shell(command)` → `{ commands: [{ words: [{ value, glob, dynamic, quoted }], folder, nested? }] }`. Use this instead of splitting text: `echo "git push --force"` must not match. `glob` means an unquoted pattern, `folder` is where that command runs after any earlier `cd`; pass it to `exists` and `glob`. It is `null` when it cannot be known, and then they return `null` too. `dynamic` means the value holds a variable or substitution. Leading keywords such as `if`, `then`, `!` and `{` are removed; `VAR=x`, `sudo` and `env` are not.
 
 Nothing else exists: no modules, `process`, timers, promises or network. The script is refused if its code uses such names, `constructor`, `prototype`, or property names built from strings.
 
-Keep it narrow. When unsure, return `null`. Consider several commands in one line, options in another order, `VAR=x cmd`, a full path to the program, and other ways to the same result, such as `gh api` for `gh pr merge`.
+Keep it narrow. When unsure, return `null`. Do not give up on a whole line because of one command in it: agents often start with `cd folder &&`. An earlier command in the same line may create the files you look for, so judge a pattern only when everything before it just reads. Consider several commands in one line, options in another order, `VAR=x cmd`, a full path to the program, and other ways to the same result, such as `gh api` for `gh pr merge`.
 
 ## Details file
 

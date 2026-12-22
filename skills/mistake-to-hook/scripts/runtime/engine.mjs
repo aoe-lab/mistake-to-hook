@@ -45,14 +45,15 @@ export function globFiles(pattern, cwd) {
   return found;
 }
 
+const expandHome = (p) => p.replace(/^~(?=[\\/]|$)/, process.env.HOME ?? process.env.USERPROFILE ?? '~');
 export const diskFiles = {
-  exists: (p, cwd) => fs.existsSync(path.resolve(cwd || '.', p)),
+  exists: (p, cwd) => fs.existsSync(path.resolve(cwd || '.', expandHome(p))),
   glob: (p, cwd) => globFiles(p, cwd),
 };
 
 const SETUP = `(function (host) { 'use strict';
-  const call = (name, arg) => { const r = JSON.parse(host(name, JSON.stringify(String(arg)))); if (r.unknown) throw new Error('unknown file state'); return r.value; };
-  return Object.freeze({ exists: (p) => call('exists', p), glob: (p) => call('glob', p), shell: (c) => call('shell', c) });
+  const call = (name, arg, folder) => { if (folder === null) return null; const r = JSON.parse(host(name, JSON.stringify([String(arg), String(folder ?? '')]))); if (r.unknown) throw new Error('unknown file state'); return r.value; };
+  return Object.freeze({ exists: (p, folder) => call('exists', p, folder), glob: (p, folder) => call('glob', p, folder), shell: (c) => call('shell', c) });
 })`;
 
 /**
@@ -65,8 +66,9 @@ export function runCheck(source, op, { files = diskFiles, limitMs = CHECK_LIMIT_
   // The host function only takes and returns strings, and never throws, so no host object reaches the check.
   const host = (name, arg) => {
     try {
-      const a = JSON.parse(arg);
-      const value = name === 'shell' ? parseShell(a) : files[name](a, input.cwd);
+      const [a, folder] = JSON.parse(arg);
+      const full = folder && !/^(?:~|[\\/]|[A-Za-z]:[\\/])/.test(a) ? `${folder}/${a}` : a;
+      const value = name === 'shell' ? parseShell(a) : files[name](full, input.cwd, a);
       if (value === undefined) { unknown = true; return '{"unknown":true}'; }
       return JSON.stringify({ value });
     } catch { return '{"value":null}'; }
