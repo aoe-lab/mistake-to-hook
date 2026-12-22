@@ -23,7 +23,12 @@ export const mask = (text, limit) => { const t = redact(text); return t.length >
 
 /** Collects records of one client, dropping copies made when a session is duplicated. */
 export class Collector {
-  constructor(client, since) { Object.assign(this, { client, since, ops: [], messages: [], seen: new Map(), stats: { files: 0, badLines: 0, unparsed: 0 } }); this.known = 0; }
+  constructor(client, since) { Object.assign(this, { client, since, ops: [], messages: [], seen: new Map(), stats: { files: 0, badLines: 0, unparsed: 0 } }); this.known = 0; this.starts = new Map(); }
+
+  /** Remembers where a session started. Its main file counts more than the files of its subagents. */
+  start(session, folder, main) { if (folder && (!this.starts.has(session) || (main && !this.starts.get(session).main))) this.starts.set(session, { folder, main }); }
+
+  finish() { for (const r of [...this.ops, ...this.messages]) r.project = this.starts.get(r.session)?.folder ?? r.project; }
 
   inRange(time) { return !time || time >= this.since; }
 

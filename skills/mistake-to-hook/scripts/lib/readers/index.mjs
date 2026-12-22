@@ -27,6 +27,7 @@ async function readClient(name, { since, home, env }) {
       } catch (e) { failed.push(e.message); }
     }
   } catch (e) { return done('unreadable', e.message); }
+  c.finish();
   if (failed.length) return done(c.ops.length || c.messages.length ? 'partly unreadable' : 'unreadable', `${failed.length} file(s): ${failed[0]}`);
   if (!c.stats.files) return done('no data');
   if (!c.known) return done('unknown format', `${c.stats.files} file(s) held no record this version understands`);

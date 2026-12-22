@@ -82,6 +82,12 @@ test('windows line endings are read', async () => {
   assert.equal(claude.ops[0].project, 'C:\\work'); assert.equal(claude.messages.length, 1); assert.equal(claude.stats.badLines, 0);
 });
 
+test('a session belongs to the folder it started in, and keeps the folder of each operation', async () => {
+  const h = home(); const f = claudeSession(h, 's1', '/p', ['a', { cmd: 'ls' }]);
+  fs.writeFileSync(f, fs.readFileSync(f, 'utf8').split('\n').map((l, i) => (i ? l.replace('"/p"', '"/p/sub"') : l)).join('\n'));
+  const { claude } = await read(h); assert.deepEqual([claude.ops[0].project, claude.ops[0].cwd], ['/p', '/p/sub']);
+});
+
 test('two reads give the same result', async () => {
   const h = home(); claudeSession(h, 's1', '/p', ['a', noMatch('x*')]); claudeSession(h, 's2', '/p', ['b']);
   assert.equal(JSON.stringify(await read(h)), JSON.stringify(await read(h)));

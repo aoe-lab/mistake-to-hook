@@ -13,6 +13,7 @@ export async function read(file, c) {
     if (o.type !== 'user' && o.type !== 'assistant') return;
     c.known++;
     const base = { session: o.sessionId ?? session, project: o.cwd ?? '', cwd: o.cwd ?? '', time: timeOf(o.timestamp), line: n };
+    c.start(base.session, base.cwd, base.session === session);
     const text = userText('claude', o);
     if (text) c.addMessage({ ...base, text });
     for (const b of Array.isArray(o.message?.content) ? o.message.content : []) {
