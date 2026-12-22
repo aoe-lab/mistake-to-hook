@@ -30,7 +30,7 @@ export function describe(result, mode, quote) {
   const said = unauthorized ? (quote ? `You recently said: "${quote}"` : 'No related message from you was found in this session.') : '';
   const problem = result.problems.length ? `Mistake to Hook: ${result.problems.join('; ')}` : '';
   const agent = mode === 'deny' ? `${list}\n${unauthorized ? STOP : RETRY}` : list;
-  return { agent, confirm: [list, said].filter(Boolean).join('\n'), user: problem, said };
+  return { agent, confirm: [list, said].filter(Boolean).join('\n'), user: problem };
 }
 
 /** JSON to print for the client, or null to print nothing. */

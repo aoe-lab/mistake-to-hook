@@ -2,6 +2,8 @@
 import { inHome, readJson, writeJson } from './store.mjs';
 
 export const BATCH_LIMIT = 200000;
+const HEADINGS = 500; // room for the headings and the notice around the text
+const SEPARATOR = 2;
 const OPS_PER_TURN = 3;
 const OVERLAP_TURNS = 4;
 const TURNS_PER_PART = 40;
@@ -54,9 +56,9 @@ export function buildBatches(records, ignored = []) {
   const blocks = [...errors.map((text) => ({ text, messages: 0, kind: 'error' })), ...conversationParts(records).map((p) => ({ ...p, kind: 'talk' }))];
   const batches = []; let current = null;
   for (const b of blocks) {
-    if (!current || (current.characters + b.text.length > BATCH_LIMIT && current.blocks.length)) { current = { blocks: [], characters: 0, messages: 0 }; batches.push(current); }
-    current.blocks.push(b.text.length > BATCH_LIMIT ? { ...b, text: b.text.slice(0, BATCH_LIMIT) } : b);
-    current.characters += Math.min(b.text.length, BATCH_LIMIT); current.messages += b.messages;
+    if (!current || (current.characters + SEPARATOR + b.text.length > BATCH_LIMIT && current.blocks.length)) { current = { blocks: [], characters: HEADINGS, messages: 0 }; batches.push(current); }
+    current.blocks.push({ ...b, text: b.text.slice(0, BATCH_LIMIT - HEADINGS - SEPARATOR) });
+    current.characters += SEPARATOR + current.blocks.at(-1).text.length; current.messages += b.messages;
   }
   return batches;
 }

@@ -33,7 +33,7 @@ export function replay(id) {
   const records = scoped(meta.run);
   const examples = meta.examples.map((e) => {
     const r = runCheck(source, { cwd: '/work', shell: shellOf(e.op.client), command: '', files: [], ...e.op }, { files: exampleFiles(e.files ?? []) });
-    const got = r.status === 'hit' ? 'hit' : r.status === 'pass' ? 'pass' : `${r.status}${r.error ? `: ${r.error}` : ''}`;
+    const got = r.error ? `${r.status}: ${r.error}` : r.status;
     return { ...e, got, ok: got === e.expect };
   });
   const wrong = examples.filter((e) => !e.ok);
@@ -58,7 +58,7 @@ export function replay(id) {
     else if (r.status === 'hit') (target ? buckets.correct : buckets.pending).push(item);
     else if (target) buckets.missed.push(item); else normal++;
   }
-  const result = { hash: state.hash, operations: ops.length, normal, ...buckets, estimated: used.estimated || buckets.undetermined.length > 0, examples, medianMs: Number(median(times).toFixed(2)), maxMs: Number(Math.max(0, ...times).toFixed(2)) };
+  const result = { hash: state.hash, operations: ops.length, normal, ...buckets, estimated: used.estimated || buckets.undetermined.length > 0, examples, medianMs: Number(median(times).toFixed(2)), maxMs: Number(times.reduce((a, b) => Math.max(a, b), 0).toFixed(2)) };
   writeJson(replayFile(id), result);
   setStage(id, 'replayed');
   return result;

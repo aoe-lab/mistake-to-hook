@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addIgnored, BATCH_LIMIT, buildBatches, CUES, errorKey, readIgnored, removeIgnored, renderBatch } from '../skills/mistake-to-hook/scripts/lib/candidates.mjs';
 import { createRun, scoped } from '../skills/mistake-to-hook/scripts/lib/run.mjs';
-import { isHumanText } from '../skills/mistake-to-hook/scripts/runtime/human.mjs';
 import { agreedRun } from './helpers/drafts.mjs';
 import { fixture } from './helpers/install.mjs';
 import { claudeSession, home, noMatch } from './helpers/sessions.mjs';
@@ -56,14 +55,20 @@ test('AE11: an ignored error is marked, and comes back after it is removed from 
 
 test('batches stay within the limit and a correction without cue words is still reachable', async () => {
   const h = home();
+  for (let s = 0; s < 1500; s++) claudeSession(h, `t${s}`, '/p', ['short']);
   for (let s = 0; s < 6; s++) claudeSession(h, `s${s}`, '/p', Array.from({ length: 60 }, (_, i) => `stop ${s} ${i} ${'word '.repeat(150)}`));
   claudeSession(h, 'plain', '/p', ['the lock file stays as it is']);
   const batches = buildBatches(scoped(await agreedRun(h)));
   const views = batches.map((_, i) => renderBatch(batches, i + 1));
-  assert.ok(batches.length > 1); assert.ok(batches.every((b) => b.characters <= BATCH_LIMIT));
-  assert.equal(views[0].messages + views[0].remainingMessages, 361); assert.equal(views.at(-1).remainingMessages, 0);
+  assert.ok(batches.length > 1); assert.ok(views.every((v) => v.text.length <= v.characters && v.characters <= BATCH_LIMIT));
+  assert.equal(views[0].messages + views[0].remainingMessages, 1861); assert.equal(views.at(-1).remainingMessages, 0);
   const at = views.findIndex((v) => v.text.includes('the lock file stays as it is'));
   assert.ok(at > 0);
+});
+
+test('selecting twice gives the same bytes', async () => {
+  const h = home(); claudeSession(h, 's1', '/p', ['no', noMatch('a*'), 'x']); claudeSession(h, 's2', '/q', ['stop', noMatch('b*')]);
+  assert.equal(allText(await agreedRun(h)).join(), allText(await agreedRun(h)).join());
 });
 
 test('a correction with a long log attached is kept', async () => {
@@ -72,12 +77,13 @@ test('a correction with a long log attached is kept', async () => {
   assert.match(text, /this is wrong/); assert.match(text, /fix the port/); assert.ok(text.length < 1500);
 });
 
-test('labelled corrections: every one is kept; cue words only decide the order', (t) => {
+test('labelled corrections: every one is kept; cue words only decide the order', async (t) => {
   const rows = fixture('corrections.jsonl').trim().split('\n').map(JSON.parse);
+  const h = home(); rows.forEach((r, i) => claudeSession(h, `s${i}`, '/p', [r.text])); const text = allText(await agreedRun(h)).join('\n');
   for (const lang of ['zh', 'en']) {
     const real = rows.filter((r) => r.correction && r.lang === lang); assert.ok(real.length >= 20);
-    assert.ok(real.every((r) => isHumanText(r.text)));
+    const kept = real.filter((r) => text.includes(`USER: ${r.text}`)); assert.equal(kept.length, real.length);
     const missed = real.filter((r) => !CUES.test(r.text));
-    t.diagnostic(`${lang}: kept ${real.length}/${real.length}, ranked early ${real.length - missed.length}/${real.length}; later: ${missed.map((r) => r.text).join(' | ')}`);
+    t.diagnostic(`${lang}: kept ${kept.length}/${real.length}, ranked early ${real.length - missed.length}/${real.length}; later: ${missed.map((r) => r.text).join(' | ')}`);
   }
 });

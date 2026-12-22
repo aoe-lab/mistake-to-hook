@@ -22,7 +22,7 @@ test('AE5: a check rejected three times is dropped and another one is not affect
 
 test('a malformed verdict counts as a rejection', async () => {
   const run = await start();
-  for (const v of [{}, { pass: true }, { pass: 'yes', reasons: ['x'] }, null]) { saveDraft(draft({ id: 'bad' }), run); if (stage('bad') === 'dropped') break; assert.notEqual(safety('bad', v).stage, 'safe'); if (stage('bad') === 'dropped') break; }
+  for (const v of [null, { pass: true }, { pass: 'yes', reasons: ['x'] }]) { saveDraft(draft({ id: 'bad' }), run); if (stage('bad') === 'dropped') break; assert.notEqual(safety('bad', v).stage, 'safe'); if (stage('bad') === 'dropped') break; }
   assert.equal(stage('bad'), 'dropped');
 });
 

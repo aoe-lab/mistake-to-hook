@@ -39,10 +39,10 @@ test('hits outside the known list wait for the reviewer; the numbers add up', as
 });
 
 test('the check never sees results or later messages', async () => {
-  const source = "function check(op) { return Object.keys(op).sort().join() === 'client,command,cwd,files,shell,type' ? null : 'leak'; }";
-  const run = async (out, fail) => (await setup([{ cmd: 'ls', out, fail }], { errorPattern: null, source: `${source}`, examples: ex('ls', 'ls') })).r;
-  const r = await run('boom', true); assert.equal(r.failed, true); // the "hit" example cannot be met, so nothing leaked
-  assert.match(r.reasons[0], /expected "hit" but got "pass"/);
+  const source = "function check(op) { return op.command === 'stop' ? 'x' : Object.keys(op).sort().join() === 'client,command,cwd,files,shell,type' ? null : 'leak'; }";
+  const judge = async (steps) => { const { r } = await setup(steps, { errorPattern: null, source, examples: ex('stop', 'ls') }); return [r.normal, r.pending.length]; };
+  assert.deepEqual(await judge([{ cmd: 'ls', out: 'boom', fail: true }, 'never do that again']), [1, 0]);
+  assert.deepEqual(await judge([{ cmd: 'ls', out: 'fine' }, 'thanks']), [1, 0]);
 });
 
 test('nothing is executed', async () => {

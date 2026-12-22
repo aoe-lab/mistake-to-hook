@@ -26,13 +26,31 @@ export function readLiteral(src, i) {
   return null;
 }
 
+/** Text of the call's arguments from `at` to its closing parenthesis, with string contents blanked except for quoted keys. */
+function callArguments(src, at) {
+  let out = ''; let depth = 1; let i = at;
+  while (i < src.length && depth > 0) {
+    const c = src[i];
+    if (c === '"' || c === "'" || c === '`') {
+      let e = i + 1; while (e < src.length && src[e] !== c) e += src[e] === '\\' ? 2 : 1;
+      const text = src.slice(i, e + 1);
+      out += /^\s*:/.test(src.slice(e + 1, e + 20)) ? text : `${c}${' '.repeat(Math.max(0, text.length - 2))}${c}`.slice(0, text.length);
+      i = e + 1; continue;
+    }
+    if ('([{'.includes(c)) depth++; else if (')]}'.includes(c)) depth--;
+    out += c; i++;
+  }
+  return out;
+}
+
 /** Finds the calls written inside a code-mode script. A value that is not a plain literal counts as unparsed. */
 export function parseCodeMode(src) {
   const calls = []; let unparsed = 0;
   for (const m of src.matchAll(/\btools\.(exec_command|apply_patch)\s*\(\s*/g)) {
     const at = m.index + m[0].length;
+    const own = callArguments(src, at);
     const field = (name) => {
-      const k = new RegExp(`(?:^|[{,\\s])["']?${name}["']?\\s*:\\s*`).exec(src.slice(at, at + 200000));
+      const k = new RegExp(`(?:^|[{,\\s])["']?${name}["']?\\s*:\\s*`).exec(own);
       return k ? readLiteral(src, at + k.index + k[0].length) : undefined;
     };
     const lit = m[1] === 'apply_patch' && src[at] !== '{' ? readLiteral(src, at) : field(m[1] === 'apply_patch' ? '(?:input|patch|command)' : 'cmd');

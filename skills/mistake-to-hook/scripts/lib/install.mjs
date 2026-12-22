@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CAN_ASK, CAN_NOTE, CLIENTS } from '../runtime/adapters.mjs';
 import { loadRegistry, sha256 } from '../runtime/engine.mjs';
-import { addEntry, configFile, entryFor, hasEntry, removeEntry } from './configs.mjs';
+import { addEntry, configFile, entryFor, hasEntry, registeredNode, removeEntry } from './configs.mjs';
 import { requireStage, setStage } from './review-state.mjs';
 import { home, inHome, readJson, writeFile, writeJson } from './store.mjs';
 
@@ -116,6 +116,7 @@ function backup(t) {
 }
 const modeFor = (plan, file) => (fs.existsSync(file) ? undefined : plan.level === 'project' ? 0o644 : 0o600);
 const put = (plan, file, text) => { if (plan.level === 'project') fs.mkdirSync(path.dirname(file), { recursive: true }); writeFile(file, text, modeFor(plan, file)); };
+const putRegistry = (plan, registry) => put(plan, path.join(plan.dir, 'registry.json'), `${JSON.stringify(registry, null, 2)}\n`);
 
 export function applyInstall(planId) {
   const plan = takePlan(planId, 'install');
@@ -147,7 +148,7 @@ export function applyInstall(planId) {
     if (at < 0) registry.checks.push(item); else registry.checks[at] = item;
     setStage(meta.id, 'installed');
   }
-  if (registry.checks.length) put(plan, path.join(plan.dir, 'registry.json'), `${JSON.stringify(registry, null, 2)}\n`);
+  if (registry.checks.length) putRegistry(plan, registry);
   else removeFiles(plan);
   return { results, installed: registry.checks.map((c) => ({ id: c.id, clients: c.clients })) };
 }
@@ -185,7 +186,7 @@ export function applyUninstall(planId) {
   registry.checks = registry.checks.filter((c) => !plan.ids.includes(c.id));
   for (const id of plan.ids) fs.rmSync(path.join(plan.dir, 'checks', `${id}.js`), { force: true });
   // A client whose entry could not be removed still starts the runtime, so it stays until that succeeds.
-  if (registry.checks.length || failed.length) put(plan, path.join(plan.dir, 'registry.json'), `${JSON.stringify(registry, null, 2)}\n`);
+  if (registry.checks.length || failed.length) putRegistry(plan, registry);
   else removeFiles(plan);
   return { results, warnings: plan.warnings };
 }
@@ -201,7 +202,7 @@ export function setEnabled({ id, enabled, level, project }) {
   const at = place(level, project); const registry = loadRegistry(at.dir); const c = registry.checks.find((k) => k.id === id);
   if (!c) throw new Error(`"${id}" is not installed at this level`);
   if (at.level === 'project') inside(at.project, path.join(at.dir, 'registry.json'));
-  c.enabled = enabled; put(at, path.join(at.dir, 'registry.json'), `${JSON.stringify(registry, null, 2)}\n`);
+  c.enabled = enabled; putRegistry(at, registry);
   return { id, enabled };
 }
 
@@ -218,7 +219,7 @@ export function list({ level, project }) {
     try {
       const text = read(file);
       if (text === null || !hasEntry(c, text, at.dir, file)) { problems.push(`${c}: its entry is missing from ${file}`); continue; }
-      const command = c === 'claude' ? JSON.parse(text).hooks.PreToolUse.flatMap((g) => g.hooks ?? []).find((h) => h.args?.[0]?.includes('hook.mjs') && h.args[1] === 'claude')?.command : /"([^"]+)" "[^"]*hook\.mjs" /.exec((c === 'codex' ? JSON.parse(text).hooks.PreToolUse : [])?.flatMap((g) => g.hooks ?? []).map((h) => h.command).find((x) => x?.includes('hook.mjs')) ?? '')?.[1];
+      const command = registeredNode(c, text);
       if (command && path.isAbsolute(command) && !fs.existsSync(command)) problems.push(`${c}: Node.js is no longer at ${command}; install again to repair it`);
     } catch (e) { problems.push(`${c}: ${e.message}`); }
   }

@@ -6,6 +6,7 @@ import path from 'node:path';
 export const TIMEOUT_SECONDS = 10;
 const NAME = 'mistake-to-hook';
 const MATCHERS = { claude: 'Bash|PowerShell|Write|Edit|NotebookEdit', codex: '^(Bash|apply_patch)$', antigravity: '^(run_command|write_file|edit_file)$' };
+const PI_MARK = '// Added by Mistake to Hook.';
 const windows = process.platform === 'win32';
 
 export function configFile(client, level, project, { home = os.homedir(), env = process.env } = {}) {
@@ -33,7 +34,7 @@ const quote = (s) => `"${s.replace(/(["\\$`])/g, windows ? '$1' : '\\$1')}"`;
 export function entryFor(client, level, dir, node = nodePath()) {
   const user = level === 'user';
   const hook = path.join(dir, 'runtime', 'hook.mjs');
-  if (client === 'pi') return `// Added by Mistake to Hook. Ask your agent to uninstall it, or delete this file.\nexport { default } from ${JSON.stringify(user ? path.join(dir, 'runtime', 'pi-extension.js') : '../../.mistake-to-hook/runtime/pi-extension.js')};\n`;
+  if (client === 'pi') return `${PI_MARK} Ask your agent to uninstall it, or delete this file.\nexport { default } from ${JSON.stringify(user ? path.join(dir, 'runtime', 'pi-extension.js') : '../../.mistake-to-hook/runtime/pi-extension.js')};\n`;
   if (client === 'claude') return { matcher: MATCHERS.claude, hooks: [{ type: 'command', command: user ? node : 'node', args: [user ? hook : '${CLAUDE_PROJECT_DIR}/.mistake-to-hook/runtime/hook.mjs', 'claude'], timeout: TIMEOUT_SECONDS }] };
   const handler = { type: 'command', timeout: TIMEOUT_SECONDS };
   if (user) handler.command = `${windows ? 'node' : quote(node)} ${quote(hook)} ${client}`;
@@ -61,7 +62,7 @@ const isOurs = (group, dir) => isObject(group) && Array.isArray(group.hooks) && 
 
 /** Text of the config with the entry added last, or updated in place. `before` is null for a new file. */
 export function addEntry(client, before, entry, dir, file) {
-  if (client === 'pi') { if (before !== null && !before.startsWith('// Added by Mistake to Hook.')) throw new Error(`${file} exists and was not created by Mistake to Hook`); return { text: entry, created: [] }; }
+  if (client === 'pi') { if (before !== null && !before.startsWith(PI_MARK)) throw new Error(`${file} exists and was not created by Mistake to Hook`); return { text: entry, created: [] }; }
   const data = before === null ? {} : parse(before, file);
   if (client === 'antigravity') { data[NAME] = { ...(isObject(data[NAME]) ? data[NAME] : {}), PreToolUse: [entry] }; return { text: print(data, before), created: [] }; }
   const created = [];
@@ -77,7 +78,7 @@ export function addEntry(client, before, entry, dir, file) {
 /** Text without the entry; null means the file should be deleted. `created` lists what the installation added around it. */
 export function removeEntry(client, before, dir, file, created = ['file', 'hooks', 'PreToolUse']) {
   if (before === null) return { text: null, found: false, shifted: false };
-  if (client === 'pi') return before.startsWith('// Added by Mistake to Hook.') ? { text: null, found: true, shifted: false } : { text: before, found: false, shifted: false };
+  if (client === 'pi') return before.startsWith(PI_MARK) ? { text: null, found: true, shifted: false } : { text: before, found: false, shifted: false };
   const data = parse(before, file); let found = false; let shifted = false;
   if (client === 'antigravity') { found = NAME in data; delete data[NAME]; } else {
     const list = data.hooks?.PreToolUse;
@@ -90,6 +91,14 @@ export function removeEntry(client, before, dir, file, created = ['file', 'hooks
   }
   if (!found) return { text: before, found, shifted };
   return { text: created.includes('file') && !Object.keys(data).length ? null : print(data, before), found, shifted };
+}
+
+/** The Node.js path written in an entry, when it can be read from there. */
+export function registeredNode(client, text) {
+  if (client !== 'claude' && client !== 'codex') return undefined;
+  const handlers = JSON.parse(text).hooks.PreToolUse.flatMap((g) => g.hooks ?? []);
+  if (client === 'claude') return handlers.find((h) => h.args?.[0]?.includes('hook.mjs') && h.args[1] === 'claude')?.command;
+  return /"([^"]+)" "[^"]*hook\.mjs" /.exec(handlers.map((h) => h.command).find((c) => c?.includes('hook.mjs')) ?? '')?.[1];
 }
 
 export const hasEntry = (client, before, dir, file) => removeEntry(client, before, dir, file).found;

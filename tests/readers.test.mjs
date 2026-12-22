@@ -63,6 +63,7 @@ test('claude and pi edits and commands become the same kind of record', async ()
   ]);
   const { claude, pi } = await read(h);
   assert.deepEqual(claude.ops[0].files, [{ path: '/p/gen.go', text: 'new' }]);
+  assert.equal(pi.ops[0].files[0].path, 'gen.go');
   assert.deepEqual(pi.ops.map((o) => [o.type, o.ok, o.shell]), [['edit', null, 'bash'], ['shell', false, 'bash']]);
 });
 
@@ -91,6 +92,17 @@ test('a session belongs to the folder it started in, and keeps the folder of eac
 test('two reads give the same result', async () => {
   const h = home(); claudeSession(h, 's1', '/p', ['a', noMatch('x*')]); claudeSession(h, 's2', '/p', ['b']);
   assert.equal(JSON.stringify(await read(h)), JSON.stringify(await read(h)));
+});
+
+test('secrets are masked in everything a session is turned into', async () => {
+  const h = home(); const s = 'API_TOKEN=s3cr3tvalue';
+  claudeSession(h, 's1', '/p', [`use ${s}`, { cmd: `${s} make`, out: `ran ${s}` }, { edit: '/p/a', text: s }]);
+  assert.doesNotMatch(JSON.stringify(await read(h)), /s3cr3tvalue/);
+});
+
+test('codex: a folder belongs only to its own call', () => {
+  const { calls } = parseCodeMode('tools.exec_command({cmd:"pwd"}); tools.exec_command({cmd:"echo workdir: \'x\'"}); tools.exec_command({"cmd":"ls", workdir:"sub"})');
+  assert.deepEqual(calls.map((c) => c.workdir), [undefined, undefined, 'sub']);
 });
 
 test('secrets are masked and the rest stays', () => {

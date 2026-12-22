@@ -62,12 +62,12 @@ export function parseShell(source, startFolder = '') {
     if (c === '$' && /[\w({@*#?!$'"]/.test(src[i + 1] ?? '')) { if (/['"]/.test(src[i + 1])) i++; else dollar(); continue; }
     if (c === '`') { const end = src.indexOf('`', i + 1); ensure().dynamic = true; nested(src.slice(i + 1, end < 0 ? src.length : end)); i = end < 0 ? src.length : end + 1; continue; }
     if (c === '#' && !word) { const end = src.indexOf('\n', i); i = end < 0 ? src.length : end; continue; }
-    const here = /^<<(-?)[ \t]*(['"]?)([\w.-]+)\2/.exec(src.slice(i, i + 80));
+    const here = c === '<' && /^<<(-?)[ \t]*(['"]?)([\w.-]+)\2/.exec(src.slice(i, i + 80));
     if (here && src[i + 2] !== '<') { endWord(); heredocs.push({ tag: here[3], strip: here[1] === '-' }); i += here[0].length; continue; }
-    const redirect = /^(?:\d*|&)(?:>>|>\||>&|<&|<<<|<>|>|<)(?:&?\d+|-)?/.exec(!word || /^\d+$/.test(word.value) ? src.slice(i, i + 8) : (/[<>]/.test(c) ? src.slice(i, i + 8) : ''));
-    if (redirect && redirect[0] && /[<>]/.test(redirect[0])) {
+    const redirect = /^(?:\d*|&)(?:>>|>\||>&|<&|<<<|<>|>|<)(?:&?\d+|-)?/.exec(!word || /^\d+$/.test(word.value) || /[<>]/.test(c) ? src.slice(i, i + 8) : '');
+    if (redirect) {
       if (word && /^\d+$/.test(word.value)) word = null; else endWord();
-      if ((src[i] === '<' || src[i] === '>') && src[i + 1] === '(') { i += 1; const w = ensure(); w.dynamic = true; i -= 1; nested(substitution()); continue; }
+      if ((src[i] === '<' || src[i] === '>') && src[i + 1] === '(') { ensure().dynamic = true; nested(substitution()); continue; }
       i += redirect[0].length;
       continue;
     }

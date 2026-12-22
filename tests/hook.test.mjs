@@ -76,6 +76,8 @@ test('hitting both kinds tells the agent to stop, never to retry', () => {
   assert.equal(decision(r), 'deny');
   const reason = r.json.hookSpecificOutput.permissionDecisionReason;
   assert.match(reason, /Stop here/); assert.doesNotMatch(reason, /try again/);
+  const other = runHook(installed([GLOB, MERGE]), 'codex', hookInput('codex', 'gh pr merge 12 && ls foo*', tempDir())).json.hookSpecificOutput.permissionDecisionReason;
+  assert.match(other, /Stop here/); assert.doesNotMatch(other, /try again/);
 });
 
 test('several timeouts stay inside the total limit and keep an earlier denial', () => {

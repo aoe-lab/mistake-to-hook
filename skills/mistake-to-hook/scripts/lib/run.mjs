@@ -4,14 +4,15 @@ import fs from 'node:fs';
 import { readAll } from './readers/index.mjs';
 import { inHome, readJson, writeFile, writeJson } from './store.mjs';
 
-const file = (run, name) => { if (!/^[0-9]{8}-[0-9a-f]{6}$/.test(run)) throw new Error(`invalid run id "${run}"`); return inHome('runs', run, name); };
+const RUN_ID = /^[0-9]{8}-[0-9a-f]{6}$/;
+const file = (run, name) => { if (!RUN_ID.test(run)) throw new Error(`invalid run id "${run}"`); return inHome('runs', run, name); };
 
 const KEEP_DAYS = 7;
 /** Runs hold session text, so old ones are deleted. */
 function dropOldRuns() {
   const dir = inHome('runs');
   if (!fs.existsSync(dir)) return;
-  for (const name of fs.readdirSync(dir)) if (/^[0-9]{8}-[0-9a-f]{6}$/.test(name) && fs.statSync(inHome('runs', name)).mtimeMs < Date.now() - KEEP_DAYS * 86400000) fs.rmSync(inHome('runs', name), { recursive: true });
+  for (const name of fs.readdirSync(dir)) if (RUN_ID.test(name) && fs.statSync(inHome('runs', name)).mtimeMs < Date.now() - KEEP_DAYS * 86400000) fs.rmSync(inHome('runs', name), { recursive: true });
 }
 
 export async function createRun(options) {

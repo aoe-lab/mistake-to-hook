@@ -1,12 +1,12 @@
 // Decides which step a draft check may take next. Nothing here trusts the model's memory.
 import fs from 'node:fs';
+import { CLIENTS } from '../runtime/adapters.mjs';
 import { sha256 } from '../runtime/engine.mjs';
 import { inHome, readJson, safeId, writeFile, writeJson } from './store.mjs';
 
 export const MAX_REVISIONS = 2;
 const MODES = ['deny', 'ask', 'note'];
 const KINDS = ['syntax', 'unauthorized'];
-const CLIENTS = ['claude', 'codex', 'antigravity', 'pi'];
 
 const file = (id, name) => inHome('drafts', safeId(id), name);
 export const readSource = (id) => fs.readFileSync(file(id, 'check.js'), 'utf8');
@@ -64,7 +64,7 @@ export function reject(id, by, reasons) {
   return save(id, { ...state, rejections, stage: rejections > MAX_REVISIONS ? 'dropped' : 'draft', verdicts: {}, history: [...state.history, { at: new Date().toISOString(), event: 'rejected', by, reasons }] });
 }
 
-const STAGE_BEFORE = { safety: 'draft', effect: 'replayed' };
+export const STAGE_BEFORE = { safety: 'draft', effect: 'replayed' };
 
 /** Records a reviewer's verdict: { pass, reasons, judged?, missedReason?, notCovered? }. */
 export function recordVerdict(id, stage, verdict, session) {

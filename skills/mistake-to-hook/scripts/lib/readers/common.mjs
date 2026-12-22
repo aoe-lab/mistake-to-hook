@@ -19,7 +19,9 @@ export function listFiles(root, accept) {
   return out;
 }
 
-export const mask = (text, limit) => { const t = redact(text); return t.length > limit ? `${t.slice(0, limit)}…` : t; };
+/** A cut string keeps the whole original in memory; copying it does not. */
+const copy = (text) => Buffer.from(text, 'utf16le').toString('utf16le');
+export const mask = (text, limit) => { const t = redact(text); return t.length > limit ? copy(`${t.slice(0, limit)}…`) : t; };
 
 /** Collects records of one client, dropping copies made when a session is duplicated. */
 export class Collector {
@@ -47,7 +49,7 @@ export class Collector {
     if (this.seen.has(key) || !this.inRange(m.time)) return;
     this.seen.set(key, true);
     const text = redact(m.text);
-    this.messages.push({ ...m, client: this.client, text: text.length > 1000 ? `${text.slice(0, 500)}\n[… ${text.length - 1000} characters cut …]\n${text.slice(-500)}` : text });
+    this.messages.push({ ...m, client: this.client, text: text.length > 1000 ? copy(`${text.slice(0, 500)}\n[… ${text.length - 1000} characters cut …]\n${text.slice(-500)}`) : text });
   }
 }
 

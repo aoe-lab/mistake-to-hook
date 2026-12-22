@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -43,8 +44,11 @@ test('empty lists the user already had stay', () => {
 
 test('the installed entry really runs and blocks', { skip: windows }, () => {
   install(['claude']); const { command, args } = json(claude).hooks.PreToolUse[0].hooks[0];
-  assert.ok(fs.existsSync(command)); assert.equal(args[1], 'claude');
-  const r = runHook(inHome(), 'claude', hookInput('claude', 'ls nothing-here*', h)); assert.equal(r.json.hookSpecificOutput.permissionDecision, 'deny');
+  const env = { ...process.env, SHELL: '/bin/zsh' }; const input = JSON.stringify(hookInput('claude', 'ls nothing-here*', h));
+  const decide = (r) => JSON.parse(r.stdout).hookSpecificOutput.permissionDecision;
+  assert.equal(decide(spawnSync(command, args, { input, encoding: 'utf8', env })), 'deny');
+  install(['codex']); const line = json(codex).hooks.PreToolUse[0].hooks[0].command;
+  assert.equal(decide(spawnSync('/bin/sh', ['-c', line], { input, encoding: 'utf8', env })), 'deny');
 });
 
 test('missing files are created and removed again, for every client', () => {

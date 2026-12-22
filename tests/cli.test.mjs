@@ -40,5 +40,5 @@ test('the whole flow through the command line', () => {
 
 test('no dependencies and no network modules', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')); assert.ok(!pkg.dependencies && !pkg.devDependencies);
-  for (const f of fs.readdirSync(SCRIPTS, { recursive: true })) if (/\.m?js$/.test(f)) assert.doesNotMatch(fs.readFileSync(path.join(SCRIPTS, f), 'utf8'), /from '(?:node:)?(?:https?|http2|net|tls|dgram|dns|child_process)|\bfetch\(/, f);
+  for (const f of fs.readdirSync(SCRIPTS, { recursive: true })) if (/\.m?js$/.test(f)) assert.doesNotMatch(fs.readFileSync(path.join(SCRIPTS, f), 'utf8'), /(?:from|import|require)\s*\(?\s*['"](?:node:)?(?:https?|http2|net|tls|dgram|dns|child_process)\b|\bfetch\(/, f);
 });
