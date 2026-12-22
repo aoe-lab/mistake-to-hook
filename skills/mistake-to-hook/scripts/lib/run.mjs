@@ -1,0 +1,43 @@
+// One analysis run: the masked records and the sources the user agreed to analyse.
+import crypto from 'node:crypto';
+import { readAll } from './readers/index.mjs';
+import { inHome, readJson, writeFile, writeJson } from './store.mjs';
+
+const file = (run, name) => { if (!/^[0-9]{8}-[0-9a-f]{6}$/.test(run)) throw new Error(`invalid run id "${run}"`); return inHome('runs', run, name); };
+
+export async function createRun(options) {
+  const clients = await readAll(options);
+  const run = `${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${crypto.randomBytes(3).toString('hex')}`;
+  const ops = clients.flatMap((c) => c.ops).map((o, i) => ({ ref: `o${i + 1}`, ...o }));
+  const messages = clients.flatMap((c) => c.messages);
+  const status = clients.map(({ client, status: s, reason, stats }) => ({ client, status: s, reason, stats }));
+  writeFile(file(run, 'records.json'), JSON.stringify({ days: options.days, status, ops, messages }));
+  return { run, status, sources: overview({ ops, messages }) };
+}
+
+/** Counts by client and project. Contains no session text. */
+export function overview({ ops, messages }) {
+  const groups = new Map();
+  const at = (r) => { const k = JSON.stringify([r.client, r.project]); if (!groups.has(k)) groups.set(k, { client: r.client, project: r.project, sessions: new Set(), operations: 0, messages: 0, characters: 0 }); const g = groups.get(k); g.sessions.add(r.session); return g; };
+  for (const o of ops) { const g = at(o); g.operations++; g.characters += o.command.length; }
+  for (const m of messages) { const g = at(m); g.messages++; g.characters += m.text.length; }
+  return [...groups.values()].map((g) => ({ ...g, sessions: g.sessions.size })).sort((a, b) => b.characters - a.characters);
+}
+
+export function saveConsent(run, { excludeClients = [], excludeProjects = [] }) {
+  const records = readJson(file(run, 'records.json'));
+  for (const p of excludeProjects) if (!records.ops.concat(records.messages).some((r) => inProject(r.project, p))) throw new Error(`no record belongs to project "${p}"`);
+  writeJson(file(run, 'scope.json'), { excludeClients, excludeProjects });
+  return overview(scoped(run));
+}
+
+const inProject = (project, p) => project === p || project.startsWith(p.replace(/[\\/]+$/, '') + (p.includes('\\') ? '\\' : '/'));
+
+/** The only way later steps read records: without the excluded sources, and only after consent. */
+export function scoped(run) {
+  const scope = readJson(file(run, 'scope.json'), null);
+  if (!scope) throw new Error('the user has not agreed to analyse this run yet');
+  const keep = (r) => !scope.excludeClients.includes(r.client) && !scope.excludeProjects.some((p) => inProject(r.project, p) || inProject(r.cwd ?? '', p));
+  const { ops, messages, ...rest } = readJson(file(run, 'records.json'));
+  return { ...rest, ops: ops.filter(keep), messages: messages.filter(keep) };
+}

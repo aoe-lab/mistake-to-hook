@@ -1,0 +1,90 @@
+// Picks what the model reads: repeated errors, and every user message with the operations before it.
+import { inHome, readJson, writeJson } from './store.mjs';
+
+export const BATCH_LIMIT = 200000;
+const OPS_PER_TURN = 3;
+const OVERLAP_TURNS = 4;
+const TURNS_PER_PART = 40;
+export const CUES = /不要|别再|不能|不对|错了|搞错|为什么又|怎么又|说过|禁止|以后|没让|谁让|不应该|重新|撤销|\b(?:no|don'?t|stop|wrong|never|again|instead|why did|shouldn'?t|revert|undo|not what|told you|always)\b/i;
+
+const cut = (t, n) => { const s = t.replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n)}…` : s; };
+
+export function errorKey(op) {
+  const lines = op.output.split('\n').map((l) => l.trim()).filter(Boolean);
+  const line = lines.find((l) => /error|not found|no matches|denied|not permitted|cannot|can't|fail|blocked|invalid|refused/i.test(l)) ?? lines[0] ?? '';
+  return `${op.type}:${line.replace(/(["'`]).*?\1/g, '<q>').replace(/(?:[A-Za-z]:)?[~.]?[\\/][^\s:,;)]+/g, '<path>').replace(/\b[0-9a-f]{7,}\b/gi, '<hex>').replace(/\d+/g, '<n>').replace(/(no matches found:).*/i, '$1 <pattern>').slice(0, 160)}`;
+}
+
+export function errorGroups(ops) {
+  const groups = new Map();
+  for (const o of ops) {
+    if (o.ok !== false || !o.output) continue;
+    const key = errorKey(o);
+    if (!groups.has(key)) groups.set(key, { key, ops: [], sessions: new Set() });
+    const g = groups.get(key); g.ops.push(o); g.sessions.add(o.session);
+  }
+  return [...groups.values()].filter((g) => g.sessions.size >= 2).sort((a, b) => b.ops.length - a.ops.length);
+}
+
+/** Splits each session into parts of consecutive turns; neighbouring parts share a few turns. */
+function conversationParts({ ops, messages }) {
+  const sessions = new Map();
+  const at = (r) => { const k = `${r.client}:${r.session}`; if (!sessions.has(k)) sessions.set(k, { client: r.client, session: r.session, project: r.project, items: [] }); return sessions.get(k).items; };
+  for (const o of ops) at(o).push({ line: o.line, time: o.time, op: o });
+  for (const m of messages) at(m).push({ line: m.line, time: m.time, message: m });
+  const parts = [];
+  for (const s of sessions.values()) {
+    if (!s.items.some((i) => i.message)) continue;
+    s.items.sort((a, b) => a.line - b.line || (a.op ? -1 : 1));
+    const turns = []; let before = [];
+    for (const i of s.items) { if (i.op) before.push(i.op); else { turns.push({ before, message: i.message }); before = []; } }
+    for (let i = 0; i < turns.length; i += TURNS_PER_PART) {
+      const own = turns.slice(i, i + TURNS_PER_PART); const shared = turns.slice(Math.max(0, i - OVERLAP_TURNS), i);
+      const text = [`## ${s.client} | ${s.project} | session ${s.session.slice(0, 8)}`, ...[...shared, ...own].flatMap((t) => [...t.before.slice(-OPS_PER_TURN).map((o) => `[${o.ref}${o.ok === false ? ' failed' : ''}] ${o.type === 'edit' ? `edit ${o.files.map((f) => f.path).join(', ')}` : cut(o.command, 160)}`), `USER: ${t.message.text}`])].join('\n');
+      parts.push({ text, messages: own.length, cues: own.filter((t) => CUES.test(t.message.text)).length });
+    }
+  }
+  return parts.sort((a, b) => b.cues / b.messages - a.cues / a.messages || b.cues - a.cues);
+}
+
+export function buildBatches(records, ignored = []) {
+  const skip = new Map(ignored.flatMap((i) => i.keys.map((k) => [k, i.title])));
+  const groups = errorGroups(records.ops);
+  const errors = groups.map((g) => [`- ${g.ops.length} times in ${g.sessions.size} sessions${skip.has(g.key) ? ` | IGNORED by the user as "${skip.get(g.key)}"` : ''} | key: ${g.key}`, `  operations: ${g.ops.slice(0, 200).map((o) => o.ref).join(' ')}`, ...g.ops.slice(0, 3).map((o) => `  e.g. [${o.ref}] ${o.client} ${o.shell} | ${cut(o.command, 300)}\n    => ${cut(o.output, 300)}`)].join('\n'));
+  const blocks = [...errors.map((text) => ({ text, messages: 0, kind: 'error' })), ...conversationParts(records).map((p) => ({ ...p, kind: 'talk' }))];
+  const batches = []; let current = null;
+  for (const b of blocks) {
+    if (!current || (current.characters + b.text.length > BATCH_LIMIT && current.blocks.length)) { current = { blocks: [], characters: 0, messages: 0 }; batches.push(current); }
+    current.blocks.push(b.text.length > BATCH_LIMIT ? { ...b, text: b.text.slice(0, BATCH_LIMIT) } : b);
+    current.characters += Math.min(b.text.length, BATCH_LIMIT); current.messages += b.messages;
+  }
+  return batches;
+}
+
+export function renderBatch(batches, n, ignored = []) {
+  const b = batches[n - 1];
+  if (!b) throw new Error(`there is no batch ${n}; this run has ${batches.length}`);
+  const rest = batches.slice(n);
+  const pick = (k) => b.blocks.filter((x) => x.kind === k).map((x) => x.text).join('\n\n') || '(none)';
+  return {
+    batch: n, batches: batches.length, messages: b.messages, characters: b.characters,
+    totalMessages: batches.reduce((s, x) => s + x.messages, 0),
+    remainingMessages: rest.reduce((s, x) => s + x.messages, 0), remainingCharacters: rest.reduce((s, x) => s + x.characters, 0),
+    ignored: ignored.map(({ id, title, problem }) => ({ id, title, problem })),
+    text: `# Repeated errors\n\n${pick('error')}\n\n# Conversations\n\n${pick('talk')}`,
+  };
+}
+
+const listFile = () => inHome('ignored.json');
+export const readIgnored = () => readJson(listFile(), []);
+export function addIgnored({ title, problem, keys = [] }) {
+  if (!title || !problem) throw new Error('title and problem are required');
+  const list = readIgnored(); const id = `i${Math.max(0, ...list.map((i) => Number(i.id.slice(1)))) + 1}`;
+  writeJson(listFile(), [...list, { id, title, problem, keys, added: new Date().toISOString() }]);
+  return id;
+}
+export function removeIgnored(id) {
+  const list = readIgnored();
+  if (!list.some((i) => i.id === id)) throw new Error(`nothing ignored has the id "${id}"`);
+  writeJson(listFile(), list.filter((i) => i.id !== id));
+}
