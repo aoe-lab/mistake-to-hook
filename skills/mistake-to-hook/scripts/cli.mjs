@@ -13,6 +13,7 @@ const { scanCheck } = await import('./lib/scan.mjs');
 const { replay, readReplay, tally } = await import('./lib/replay.mjs');
 const { asData, reviewMaterial } = await import('./lib/material.mjs');
 const inst = await import('./lib/install.mjs');
+const { ensureDir, inHome } = await import('./lib/store.mjs');
 
 const many = { type: 'string', multiple: true, default: [] };
 const one = { type: 'string' };
@@ -20,7 +21,7 @@ const options = { days: one, run: one, batch: one, check: many, client: many, le
 const split = (l) => l.flatMap((v) => v.split(',')).map((v) => v.trim()).filter(Boolean);
 
 const commands = {
-  doctor: () => ({ node: process.versions.node, platform: process.platform, clients: CLIENTS.map((client) => ({ client, ask: CAN_ASK[client], note: CAN_NOTE[client] })) }),
+  doctor: () => ({ node: process.versions.node, platform: process.platform, work: ensureDir(inHome('work')), reports: ensureDir(inHome('reports')), clients: CLIENTS.map((client) => ({ client, ask: CAN_ASK[client], note: CAN_NOTE[client] })) }),
   scan: async (o) => { const days = Number(o.days ?? 7); if (!(days > 0)) throw new Error('--days must be a positive number'); return runs.createRun({ days, ...(o.client.length ? { clients: known(split(o.client)) } : {}) }); },
   consent: (o) => { const sources = runs.saveConsent(need(o, 'run'), { excludeClients: known(split(o['exclude-client'])), excludeProjects: o['exclude-project'] }); return { sources, batches: c.buildBatches(runs.scoped(o.run)).map((b, i) => ({ batch: i + 1, characters: b.characters, messages: b.messages })) }; },
   fragments: (o) => { const n = Number(o.batch ?? 1); const ignored = c.readIgnored(); const { text, ...info } = c.renderBatch(c.buildBatches(runs.scoped(need(o, 'run')), ignored), n, ignored); return { ...info, file: runs.saveBatch(o.run, n, asData(text)) }; },

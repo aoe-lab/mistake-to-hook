@@ -58,3 +58,9 @@ test('incomplete drafts are refused', async () => {
   const run = await start(); const [hit, pass] = draft().examples;
   for (const over of [{ examples: [hit] }, { examples: [pass] }, { id: '../x' }, { mode: 'warn' }, { kind: 'unauthorized' }, { errorPattern: '(' }, { clients: [] }]) assert.throws(() => saveDraft(draft(over), run), /invalid/);
 });
+
+test('an effect review of an unauthorized operation must list what is not covered', async () => {
+  const run = await start(); const d = draft({ kind: 'unauthorized', words: ['ls'], errorPattern: null }); makeSafe(d, run); replay(d.id);
+  assert.equal(recordVerdict(d.id, 'effect', PASS, 'reviewer-1').stage, 'draft');
+  makeSafe(d, run); replay(d.id); assert.equal(recordVerdict(d.id, 'effect', { ...PASS, notCovered: [] }, 'reviewer-1').stage, 'ready');
+});

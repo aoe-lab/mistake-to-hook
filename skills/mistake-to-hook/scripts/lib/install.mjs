@@ -103,6 +103,7 @@ export function planInstall({ ids, clients, level, project }) {
     return { client: c, file: t.file, real: t.real, digest: t.digest, entry, action: t.before === null ? 'create' : text === t.before ? 'keep' : 'modify' };
   });
   const files = [path.join(at.dir, 'registry.json'), ...ids.map((i) => path.join(at.dir, 'checks', `${i}.js`)), ...runtimeFiles().map((f) => path.join(at.dir, 'runtime', f))];
+  if (level === 'user' && clients.includes('antigravity')) warnings.push('Antigravity shares user-level hooks between its CLI, IDE and desktop app, so the check applies to all three.');
   if (level === 'project') warnings.push('Once .mistake-to-hook/ is committed, everyone who trusts this project runs its code on their computer. The recorded SHA-256 does not mean they approved it. Review changes to that folder as executable code.');
   const plan = savePlan({ kind: 'install', ...at, checks: checks.map(({ source, ...c }) => c), targets, registry: registryDigest(at.dir) });
   return { plan, level, folder: at.dir, checks, configs: targets.map(({ real, digest: d, ...t }) => ({ ...t, ...(real !== t.file ? { writesTo: real } : {}) })), files, warnings };

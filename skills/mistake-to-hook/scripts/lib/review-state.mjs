@@ -66,10 +66,10 @@ export function reject(id, by, reasons) {
 
 const STAGE_BEFORE = { safety: 'draft', effect: 'replayed' };
 
-/** Records a reviewer's verdict: { pass, reasons, judged?, missedReason? }. */
+/** Records a reviewer's verdict: { pass, reasons, judged?, missedReason?, notCovered? }. */
 export function recordVerdict(id, stage, verdict, session) {
   if (!STAGE_BEFORE[stage]) throw new Error('stage must be "safety" or "effect"');
-  const { state } = requireStage(id, [STAGE_BEFORE[stage]], `record the ${stage} review of`);
+  const { state, meta } = requireStage(id, [STAGE_BEFORE[stage]], `record the ${stage} review of`);
   if (stage === 'safety' && state.scanned !== state.hash) throw new Error(`run the local scan of "${id}" first`);
   if (!session) throw new Error('the reviewer session id is required');
   if (stage === 'effect' && state.session !== session) {
@@ -77,6 +77,8 @@ export function recordVerdict(id, stage, verdict, session) {
     throw new Error('the effect review must continue the safety review session; the check went back to the safety review');
   }
   const wellFormed = verdict && typeof verdict.pass === 'boolean' && Array.isArray(verdict.reasons) && verdict.reasons.length > 0 && verdict.reasons.every((r) => typeof r === 'string');
+  const uncovered = stage === 'effect' && verdict?.pass === true && meta.kind === 'unauthorized' && !Array.isArray(verdict.notCovered);
+  if (uncovered) return reject(id, stage, ['the verdict does not list the forms that are not covered (notCovered)']);
   if (!wellFormed) return reject(id, stage, ['the verdict was not in the required format']);
   if (!verdict.pass) { save(id, { ...state, session }); return reject(id, stage, verdict.reasons); }
   if (stage === 'effect') {
