@@ -1,0 +1,97 @@
+# Mistake to Hook
+
+[简体中文](README.zh-CN.md)
+
+Your AI coding agent keeps making the same mistakes, and rules in `CLAUDE.md` or `AGENTS.md` do not always stop it. This skill reads your past sessions, shows which mistakes keep coming back, and turns the ones you pick into hooks that stop them before they run.
+
+It works with Claude Code, Codex, Antigravity CLI and pi, on macOS and Windows.
+
+Two examples:
+
+- `ls foo*` in zsh when nothing matches: refused, and the agent is told how to write it.
+- `gh pr merge`: you are asked first, and shown what you last said about merging.
+
+## Install
+
+You need Node.js 22 or later.
+
+```sh
+npx skills add aoe-lab/mistake-to-hook -g
+```
+
+Add `#<tag>` to the name to stay on one version. The skill reads your sessions and installs code, so read it before you use it.
+
+## Use
+
+Say this in your client:
+
+> Use mistake-to-hook: find the mistakes you keep making and turn them into hooks.
+
+It stops for you three times:
+
+1. **Before reading**: you see how much text there is per client and project, and can leave some out.
+2. **After the report**: you choose what to stop, where, in which clients, and how.
+3. **Before installing**: you see the full code, the test results against your own history, and every file that will change.
+
+Later, ask it to list, disable or uninstall your hooks.
+
+## How it works
+
+| Step | Uses tokens |
+|---|---|
+| Read sessions of the last 7 days, remove duplicates, mask secrets | no |
+| Find repeated errors and your corrections | no |
+| Read the selected text and write the report | **yes**, up to 200,000 characters per batch; more only if you ask |
+| Write a small check for each mistake you chose | **yes** |
+| Review the code in a separate session before it runs | **yes** |
+| Replay it against past operations, without executing them | no |
+| Review the results in the same separate session | **yes** |
+| Install, and check every later operation | no |
+
+Calling the script and reading its short answers also uses a few tokens. The skill's description is loaded in every session.
+
+Checks are plain functions in `~/.mistake-to-hook/checks`, or in the project's `.mistake-to-hook/checks`. A check that is edited after you approved it stops running until it is reviewed again. With five checks installed, one hook run took about 55 ms on an Apple silicon Mac.
+
+## Your data
+
+- The scripts never use the network.
+- The text you agree to share goes to the model provider of the client you are using. Known secret formats are masked, but masking can miss some.
+- Reports, drafts, backups and ignored suggestions stay in `~/.mistake-to-hook`. Copied session text is deleted by the first scan after 7 days.
+
+## What each client supports
+
+| | Claude Code | Codex | Antigravity CLI | pi |
+|---|---|---|---|---|
+| Refuse | yes | yes | yes | yes |
+| Ask you first | yes | no, refuses | yes | yes |
+| Only note | yes | yes | no | yes |
+| After installing | nothing | trust the hook in `/hooks` | nothing | `/reload` |
+
+At project level, every client must also trust the project.
+
+**Not tested with the real program:** Antigravity CLI, and every client on Windows. Support for them follows the documentation.
+
+## Limits
+
+- Hooks prevent accidents. They do not stop someone who wants to get around them, and the checks are not isolated from your computer; the reviews and your own reading are the protection.
+- If a check fails or takes too long, the operation goes ahead and you see a message.
+- Mistakes that need judgement, such as misreading a requirement, are only reported.
+- Corrections are never dropped by a keyword filter; keywords only decide what is read first. In the 44 labelled samples in this repository, 27 are read first and 17 may come in a later batch.
+- If your client runs in a sandbox, it may have to ask you for access to other clients' session folders and `~/.mistake-to-hook`.
+- Once a project's `.mistake-to-hook/` is committed, it runs on the computer of everyone who trusts the project. Review changes to it as code.
+
+## Uninstall
+
+1. Tell your client: "Uninstall all mistake-to-hook hooks." Do the same in each project that uses them. Your other hooks stay; Codex may ask you to trust hooks listed after the removed one again.
+2. `npx skills remove mistake-to-hook -g`
+3. Delete `~/.mistake-to-hook` if you do not want the reports and backups.
+
+## Development
+
+```sh
+npm test
+```
+
+There are no dependencies and no build. [Measured client behaviour](docs/client-capabilities.md) and [requirements](docs/requirements/mistake-to-hook.md) are in Chinese.
+
+MIT
