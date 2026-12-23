@@ -29,7 +29,7 @@ function parse(src, start, startFolder, inside) {
   let redirects = [];
   let redirecting = false; // the next word is the target of a redirect
   // Where the shell is. A "chain" is a list of commands joined by && and ||.
-  let at = { folder: startFolder, chainFolder: startFolder, others: false, uncertain: false, blocks: 0, before: '' };
+  let at = { folder: startFolder, chainFolder: startFolder, others: false, moved: false, uncertain: false, blocks: 0, before: '' };
 
   const ensure = () => (word ??= { value: '', glob: false, dynamic: false, quoted: false, bracket: -1, quotedWild: false });
   const quote = (text) => { const w = ensure(); w.quoted = true; if (WILD.test(text)) w.quotedWild = true; w.value += text; };
@@ -47,7 +47,7 @@ function parse(src, start, startFolder, inside) {
     if (!['cd', 'pushd', 'popd'].includes(words[0].value)) { at.others = true; return; }
     if (piped) return; // runs in a subshell
     if (at.blocks > 0 || ['||', '|', '|&'].includes(at.before)) { at.folder = null; return; }
-    at.folder = changeFolder(at.folder, words);
+    at.folder = changeFolder(at.folder, words); at.moved = true;
     if (at.others) at.uncertain = true;
   };
   const endCommand = (operator) => {
@@ -60,8 +60,10 @@ function parse(src, start, startFolder, inside) {
       move(operator);
     }
     if ([';', '\n', '&', ';;'].includes(operator)) {
-      if (operator === '&') at.folder = at.chainFolder; else if (at.uncertain) at.folder = null;
-      Object.assign(at, { chainFolder: at.folder, others: false, uncertain: false });
+      // "cd a &" runs in a subshell. In "cd a && x &", bash and zsh disagree about cd.
+      if (operator === '&') at.folder = at.moved && at.before ? null : at.chainFolder; else if (at.uncertain) at.folder = null;
+      Object.assign(at, { chainFolder: at.folder, others: false, moved: false, uncertain: false });
+      operator = '';
     }
     at.before = operator;
     words = []; redirects = []; redirecting = false;
@@ -86,6 +88,12 @@ function parse(src, start, startFolder, inside) {
     for (const c of parse(src.slice(i + 1, to), 0, at.folder, false).commands) commands.push({ ...c, nested: true });
     i = Math.min(to + 1, src.length);
   };
+  /** $'…', where a backslash also protects a quote. */
+  const ansiQuote = () => {
+    let j = i + 2; let text = '';
+    while (j < src.length && src[j] !== "'") { if (src[j] === '\\') { text += { n: '\n', t: '\t', r: '\r' }[src[j + 1]] ?? src[j + 1] ?? ''; j += 2; } else text += src[j++]; }
+    quote(text); i = j + 1;
+  };
   const skipHeredocs = () => {
     for (const h of heredocs.splice(0)) {
       while (i < src.length) {
@@ -109,11 +117,11 @@ function parse(src, start, startFolder, inside) {
     if (c === '"') {
       quote(''); i++;
       while (i < src.length && src[i] !== '"') {
-        if (src[i] === '\\') { quote(src[i + 1] ?? ''); i += 2; } else if (src[i] === '$' && /[\w({@*#?!$]/.test(src[i + 1] ?? '')) dollar(); else if (src[i] === '`') backquote(); else { quote(src[i]); i++; }
+        if (src[i] === '\\') { const next = src[i + 1] ?? ''; quote(next === '\n' ? '' : /[$`"\\]/.test(next) ? next : `\\${next}`); i += 2; } else if (src[i] === '$' && /[\w({@*#?!$]/.test(src[i + 1] ?? '')) dollar(); else if (src[i] === '`') backquote(); else { quote(src[i]); i++; }
       }
       i++; continue;
     }
-    if (c === '$' && /[\w({@*#?!$'"]/.test(src[i + 1] ?? '')) { if (/['"]/.test(src[i + 1])) i++; else dollar(); continue; }
+    if (c === '$' && /[\w({@*#?!$'"]/.test(src[i + 1] ?? '')) { if (src[i + 1] === "'") ansiQuote(); else if (src[i + 1] === '"') i++; else dollar(); continue; }
     if (c === '`') { backquote(); continue; }
     if (c === '#' && !word) { const end = src.indexOf('\n', i); i = end < 0 ? src.length : end; continue; }
     const here = c === '<' && /^<<(-?)[ \t]*(['"]?)([\w.-]+)\2/.exec(src.slice(i, i + 80));
@@ -128,9 +136,10 @@ function parse(src, start, startFolder, inside) {
     }
     if (c === '(' && word?.glob) { word.value += parentheses(); continue; }
     const op = '&|;\n()'.includes(c) ? OPERATORS.find((o) => src.startsWith(o, i)) : undefined;
+    if (op === '\n' && !word && !words.length && at.before) { i++; skipHeredocs(); continue; } // the list goes on in the next line
     if (op) {
       endCommand(op); i += op.length;
-      if (op === '(') { subshells.push(at); at = { ...at, chainFolder: at.folder, others: false, uncertain: false, blocks: 0 }; }
+      if (op === '(') { subshells.push(at); at = { ...at, chainFolder: at.folder, others: false, moved: false, uncertain: false, blocks: 0, before: '' }; }
       if (op === ')') {
         if (subshells.length) { at = subshells.pop(); at.others = true; } else if (inside) return { commands, end: i };
       }

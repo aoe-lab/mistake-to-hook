@@ -29,12 +29,14 @@ test('lexer: brackets, here-documents, qualifiers, redirects', () => {
   assert.deepEqual(names("git commit -m \"$(cat <<'EOF'\nit's done :)\nEOF\n)\" && gh pr merge 1"), ['cat', 'git', 'gh']);
   assert.equal(parseShell('ls *.log(N)').commands[0].words[1].value, '*.log(N)');
   assert.equal(parseShell('ls "a[1]"/*.txt').commands[0].words[1].dynamic, true);
+  assert.deepEqual(names("git commit -m $'it\\'s ok' && gh pr merge 5"), ['git', 'gh']);
+  assert.equal(parseShell('grep "a\\.b\\$" x').commands[0].words[1].value, 'a\\.b$');
   const [c] = parseShell('cd sub > /dev/null 2>&1 && ls').commands;
   assert.deepEqual([c.words.length, c.redirects.map((r) => r.value)], [2, ['/dev/null']]);
 });
 
 test('lexer: a folder is unknown when it depends on whether or where cd ran', () => {
-  for (const [command, expected] of [['cd sub & ls', ''], ['cd sub | cat; ls', ''], ['test -d a && cd a; ls', null], ['test -d a && cd a && ls', 'a'], ['if true; then cd a; fi; ls', null], ['cd a > /dev/null; ls', 'a'], ['cd a && make & ls', '']]) assert.equal(parseShell(command).commands.at(-1).folder, expected, command);
+  for (const [command, expected] of [['cd sub & ls', ''], ['cd sub | cat; ls', ''], ['test -d a && cd a; ls', null], ['test -d a && cd a && ls', 'a'], ['if true; then cd a; fi; ls', null], ['cd a > /dev/null; ls', 'a'], ['cd a && make & ls', null], ['test -d a ||\ncd a\nls', null], ['make &&\n  cd a\nls', null]]) assert.equal(parseShell(command).commands.at(-1).folder, expected, command);
 });
 
 test('a pattern is matched literally in a folder whose name holds brackets', { skip: windows }, () => {
@@ -44,13 +46,15 @@ test('a pattern is matched literally in a folder whose name holds brackets', { s
 
 test('code cannot hide behind characters that end a line without showing it', () => {
   for (const c of ['\u2028', '\u2029', '\r', '\u202e']) assert.equal(scanCheck(`// note${c}process.exit();\nfunction check() { return null; }`).ok, false);
+  for (const s of ["<!-- '\nglobalThis.x;\n// '", 'let i = 0; i++ /globalThis.x/ 1;', "const a = 'x\nglobalThis.x;'"]) assert.equal(scanCheck(`${s}\nfunction check() { return null; }`).ok, false, s);
   assert.equal(scanCheck('// note\r\nfunction check() { return null; }').ok, true);
 });
 
 test('more secret formats are masked', () => {
-  for (const [text, secret] of [['{\\"password\\": \\"hunter2\\"}', 'hunter2'], ['DB_PASS=hunter2 make', 'hunter2'], ['tool --password   hunter2', 'hunter2'], ['tool --db-password hunter2', 'hunter2'], ['-H "Authorization: Custom id=1, sig=hunter2"', 'hunter2'], ['https://user:p@hunter2@host/x', 'hunter2'], ['https://hunter2token@host/x', 'hunter2'], ['curl -u me:hunter2 https://x.dev', 'hunter2'], ['sshpass -p hunter2 ssh h', 'hunter2'], ['mysql -u root -phunter2 db', 'hunter2'], ['-----BEGIN PGP PRIVATE KEY BLOCK-----\nhunter2', 'hunter2']]) assert.ok(!redact(text).includes(secret), text);
-  for (const text of ['git log --oneline', 'the token count is 12', 'https://x.dev/a?b=c', 'docker run -p 80:80 x']) assert.equal(redact(text), text);
-  const start = performance.now(); redact('a'.repeat(200000)); redact(`${'a.'.repeat(100000)}://`); assert.ok(performance.now() - start < 1000);
+  for (const [text, secret] of [['{\\"password\\": \\"hunter2\\"}', 'hunter2'], ['DB_PASS=hunter2 make', 'hunter2'], ['tool --password   hunter2', 'hunter2'], ['tool --db-password hunter2', 'hunter2'], ['-H "Authorization: Custom id=1, sig=hunter2"', 'hunter2'], ['https://user:p@hunter2@host/x', 'hunter2'], ['https://hunter2token@host/x', 'hunter2'], ['curl -u me:hunter2 https://x.dev', 'hunter2'], ["curl -u 'me:my hunter2' u", 'hunter2'], ['-H \'Authorization: Digest username="me", response="hunter2"\'', 'hunter2'], ['kubectl create secret x --from-literal=password=hunter2', 'hunter2'], ['//r.dev/:_authToken=hunter2', 'hunter2'], ['{"Authorization": "Basic hunter2"}', 'hunter2'], ['> Authorization: Digest a=1, r=hunter2', 'hunter2'], ['sshpass -p hunter2 ssh h', 'hunter2'], ['mysql -u root -phunter2 db', 'hunter2'], ['-----BEGIN PGP PRIVATE KEY BLOCK-----\nhunter2', 'hunter2']]) assert.ok(!redact(text).includes(secret), text);
+  for (const text of ['git log --oneline', 'the token count is 12', 'https://x.dev/a?b=c', 'docker run -p 80:80 x', 'docker run -u 1000:1000 img', 'find /var/lib/mysql -name x -print', 'docker run --name mysql -p3306:3306 x', 'tests_passed: 12']) assert.equal(redact(text), text);
+  assert.match(redact('curl -H Authorization:$T https://a.com && gh pr merge 5'), /&& gh pr merge 5$/);
+  const start = performance.now(); redact('a'.repeat(200000)); redact(`${'a.'.repeat(100000)}://`); redact('https://host:8443/p,'.repeat(8000)); assert.ok(performance.now() - start < 1000);
 });
 
 test('large input with non-ASCII text reaches the checks intact', () => {
@@ -160,4 +164,10 @@ test('checks that came with a repository are shown before they start running', a
 
 test('without a quote the message does not claim that the user said nothing', () => {
   const out = formatOutput('claude', { mode: 'ask', problems: [], hits: [{ title: 't', reason: 'r', kind: 'unauthorized' }] }, null); assert.match(out.hookSpecificOutput.permissionDecisionReason, /could be found in the recent part/);
+});
+
+test('a handler the user added to our Antigravity entry survives', async () => {
+  const { h, ready, install } = await setup(); ready({ clients: ['antigravity'] }); install(['antigravity']); const file = path.join(h, '.gemini/config/hooks.json');
+  const c = json(file); const mine = { command: 'echo mine' }; c['mistake-to-hook'].PreToolUse[0].hooks.push(mine); fs.writeFileSync(file, JSON.stringify(c));
+  install(['antigravity']); applyUninstall(planUninstall({ level: 'user' }).plan); assert.deepEqual(json(file)['mistake-to-hook'].PreToolUse[0].hooks, [mine]);
 });

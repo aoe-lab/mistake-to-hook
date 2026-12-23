@@ -64,7 +64,7 @@ export function requireStage(id, stages, action) {
 export function reject(id, by, reasons) {
   const { state } = load(id);
   const rejections = state.rejections + 1;
-  return save(id, { ...state, rejections, stage: rejections > MAX_REVISIONS ? 'dropped' : 'draft', verdicts: {}, history: [...state.history, { at: new Date().toISOString(), event: 'rejected', by, reasons }] });
+  return save(id, { ...state, rejections, stage: rejections > MAX_REVISIONS ? 'dropped' : 'draft', verdicts: {}, scanned: null, material: {}, history: [...state.history, { at: new Date().toISOString(), event: 'rejected', by, reasons }] });
 }
 
 export const STAGE_BEFORE = { safety: 'draft', effect: 'replayed' };
@@ -73,7 +73,7 @@ export const STAGE_BEFORE = { safety: 'draft', effect: 'replayed' };
 export function recordVerdict(id, stage, verdict, session) {
   if (!STAGE_BEFORE[stage]) throw new Error('stage must be "safety" or "effect"');
   const { state, meta } = requireStage(id, [STAGE_BEFORE[stage]], `record the ${stage} review of`);
-  if (stage === 'safety' && state.scanned !== state.hash) throw new Error(`run the local scan of "${id}" first`);
+  if (stage === 'safety' && state.scanned !== state.hash) throw new Error(`run the local scan of "${id}" first: save the draft again`);
   if (state.material?.[stage] !== state.hash) throw new Error(`create the ${stage} review material of "${id}" again: the reviewer has not seen this version`);
   if (!session) throw new Error('the reviewer session id is required');
   if (stage === 'effect' && state.session !== session) {

@@ -65,20 +65,36 @@ function isOurs(h, dir) {
   return text.includes('.mistake-to-hook/runtime/hook.mjs') || text.includes(`${dir.replace(/\\+/g, '/')}/runtime/hook.mjs`);
 }
 
+/** Adds our entry last, or updates it in place. Returns whether anything changed. */
+function upsert(list, entry, dir) {
+  const at = locate(list, dir); const old = JSON.stringify(list);
+  if (!at) list.push(entry); else if (list[at[0]].hooks.length === 1) list[at[0]] = entry; else list[at[0]].hooks[at[1]] = entry.hooks[0];
+  return JSON.stringify(list) !== old;
+}
+/** Takes our handler out. Returns null when there is none, else whether later handlers moved up. */
+function takeOut(list, dir) {
+  const at = locate(list, dir);
+  if (!at) return null;
+  const own = list[at[0]].hooks; const shifted = at[0] < list.length - 1 || at[1] < own.length - 1;
+  own.splice(at[1], 1); if (!own.length) list.splice(at[0], 1);
+  return shifted;
+}
+
 /** Text of the config with the entry added last, or updated in place. `before` is null for a new file. */
 export function addEntry(client, before, entry, dir, file) {
   if (client === 'pi') { if (before !== null && !before.startsWith(PI_MARK)) throw new Error(`${file} exists and was not created by Mistake to Hook`); return { text: entry, created: [] }; }
   const data = before === null ? {} : parse(before, file);
-  if (client === 'antigravity') { data[NAME] = { ...(isObject(data[NAME]) ? data[NAME] : {}), PreToolUse: [entry] }; return { text: print(data, before), created: [] }; }
+  if (client === 'antigravity') {
+    const own = isObject(data[NAME]) ? data[NAME] : (data[NAME] = {});
+    if (!Array.isArray(own.PreToolUse)) own.PreToolUse = [];
+    return { text: upsert(own.PreToolUse, entry, dir) ? print(data, before) : before, created: [] };
+  }
   const created = [];
   if (data.hooks === undefined) { data.hooks = {}; created.push('hooks'); }
   if (!isObject(data.hooks)) throw new Error(`"hooks" in ${file} is not an object, so nothing was changed`);
   if (data.hooks.PreToolUse === undefined) { data.hooks.PreToolUse = []; created.push('PreToolUse'); }
   if (!Array.isArray(data.hooks.PreToolUse)) throw new Error(`"PreToolUse" in ${file} is not a list, so nothing was changed`);
-  const list = data.hooks.PreToolUse; const at = locate(list, dir); const old = JSON.stringify(list);
-  if (!at) list.push(entry); else if (list[at[0]].hooks.length === 1) list[at[0]] = entry; else list[at[0]].hooks[at[1]] = entry.hooks[0];
-  if (JSON.stringify(list) === old) return { text: before, created };
-  return { text: print(data, before), created };
+  return { text: upsert(data.hooks.PreToolUse, entry, dir) ? print(data, before) : before, created };
 }
 
 /** Text without the entry; null means the file should be deleted. `created` lists what the installation added around it. */
@@ -86,11 +102,15 @@ export function removeEntry(client, before, dir, file, created = ['file', 'hooks
   if (before === null) return { text: null, found: false, shifted: false };
   if (client === 'pi') return before.startsWith(PI_MARK) ? { text: null, found: true, shifted: false } : { text: before, found: false, shifted: false };
   const data = parse(before, file); let found = false; let shifted = false;
-  if (client === 'antigravity') { found = NAME in data; delete data[NAME]; } else {
+  if (client === 'antigravity') {
+    const own = data[NAME]; const list = own?.PreToolUse;
+    found = Array.isArray(list) && takeOut(list, dir) !== null;
+    if (found && !list.length) delete own.PreToolUse;
+    if (found && !Object.keys(own).some((k) => k !== 'enabled')) delete data[NAME];
+  } else {
     const list = data.hooks?.PreToolUse;
     if (Array.isArray(list)) {
-      const at = locate(list, dir); found = at !== null;
-      if (found) { const own = list[at[0]].hooks; shifted = at[0] < list.length - 1 || at[1] < own.length - 1; own.splice(at[1], 1); if (!own.length) list.splice(at[0], 1); }
+      const moved = takeOut(list, dir); found = moved !== null; shifted = moved === true;
       if (found && !list.length && created.includes('PreToolUse')) delete data.hooks.PreToolUse;
       if (found && !Object.keys(data.hooks).length && created.includes('hooks')) delete data.hooks;
     }

@@ -10,7 +10,7 @@ execution: code
 
 # Mistake to Hook：把 AI 犯过的错变成 hook
 
-> 状态：已确认待做
+> 状态：实现完成，验收未完成
 
 ## Goal Capsule
 

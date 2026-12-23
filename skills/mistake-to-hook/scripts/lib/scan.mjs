@@ -7,6 +7,7 @@ const REGEX_BEFORE = /(?:^|[=(,;:!&|?{}[+\-*%~^<>]|\b(?:return|typeof|case|in|of
 export function splitSource(source) {
   const src = String(source);
   let code = '';
+  let broken = false;
   const literals = [];
   const templates = [];
   let i = 0;
@@ -25,9 +26,9 @@ export function splitSource(source) {
     const c = src[i];
     if (src.startsWith('//', i)) { const e = src.indexOf('\n', i); i = e < 0 ? src.length : e; continue; }
     if (src.startsWith('/*', i)) { const e = src.indexOf('*/', i + 2); i = e < 0 ? src.length : e + 2; code += ' '; continue; }
-    if (c === '"' || c === "'") { let e = i + 1; while (e < src.length && src[e] !== c) e += src[e] === '\\' ? 2 : 1; literal(e, c, c); continue; }
+    if (c === '"' || c === "'") { let e = i + 1; while (e < src.length && src[e] !== c) e += src[e] === '\\' ? 2 : 1; if (/(?<!\\)\n/.test(src.slice(i, e).replaceAll('\r\n', '\n'))) broken = true; literal(e, c, c); continue; }
     if (c === '`') { code += '`'; i++; template(); continue; }
-    if (c === '/' && REGEX_BEFORE.test(code)) {
+    if (c === '/' && REGEX_BEFORE.test(code) && !/(?:\+\+|--)\s*$/.test(code)) {
       let e = i + 1; let set = false;
       while (e < src.length && src[e] !== '\n' && (set || src[e] !== '/')) { if (src[e] === '\\') e++; else if (src[e] === '[') set = true; else if (src[e] === ']') set = false; e++; }
       literal(e, '/', '/'); continue;
@@ -38,13 +39,15 @@ export function splitSource(source) {
     }
     code += c; i++;
   }
-  return { code, literals };
+  return { code, literals, broken };
 }
 
 /** Returns { ok, blocked, mentioned }: blocked items send the check back, mentioned ones are shown to the reviewer. */
 export function scanCheck(source) {
-  const { code, literals } = splitSource(source);
+  const { code, literals, broken } = splitSource(source);
   const blocked = [];
+  if (broken) blocked.push('text that runs over the end of a line');
+  if (/<!--|^\s*-->/m.test(source)) blocked.push('HTML comment');
   // These end a line for JavaScript, or reorder text on screen, without showing it.
   if (/[\u2028\u2029\u202a-\u202e\u2066-\u2069]|\r(?!\n)/.test(source)) blocked.push('invisible control character');
   if (/\\u/.test(code)) blocked.push('escaped identifier');

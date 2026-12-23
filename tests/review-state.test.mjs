@@ -54,6 +54,11 @@ test('missed occurrences need a written reason', async () => {
   assert.equal(review(d.id, 'effect', { ...PASS, missedReason: 'covered elsewhere' }, 'reviewer-1').stage, 'ready');
 });
 
+test('a rejected version cannot be passed without a new draft', async () => {
+  const run = await start(); saveDraft(draft(), run); safety('zsh-glob', FAIL);
+  assert.throws(() => recordVerdict('zsh-glob', 'safety', PASS, 'r1'), /local scan/);
+});
+
 test('incomplete drafts are refused', async () => {
   const run = await start(); const [hit, pass] = draft().examples;
   for (const over of [{ examples: [hit] }, { examples: [pass] }, { id: '../x' }, { mode: 'warn' }, { kind: 'unauthorized' }, { errorPattern: '(' }, { clients: [] }]) assert.throws(() => saveDraft(draft(over), run), /invalid/);
