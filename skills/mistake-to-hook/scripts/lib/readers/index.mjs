@@ -13,7 +13,7 @@ async function readClient(name, { since, home, env }) {
   const reader = READERS[name]; const root = reader.root(home, env); const c = new Collector(name, since);
   const done = (status, reason = '') => ({ client: name, status, reason, ops: c.ops, messages: c.messages, stats: c.stats });
   try {
-    if (!fs.existsSync(root)) { fs.accessSync(path.dirname(root)); return done('no data'); }
+    fs.statSync(root);
   } catch (e) { return e.code === 'ENOENT' ? done('no data') : done('unreadable', e.message); }
   const failed = [];
   try {
@@ -31,6 +31,9 @@ async function readClient(name, { since, home, env }) {
   if (failed.length) return done(c.ops.length || c.messages.length ? 'partly unreadable' : 'unreadable', `${failed.length} file(s): ${failed[0]}`);
   if (!c.stats.files) return done('no data');
   if (!c.known) return done('unknown format', `${c.stats.files} file(s) held no record this version understands`);
+  // The last line of a session in use may be half written, so one bad line per file is normal.
+  const { files, badLines, unparsed } = c.stats;
+  if (badLines > files || unparsed) return done('partly unreadable', `${badLines} line(s) and ${unparsed} command(s) could not be read`);
   return done('ok');
 }
 

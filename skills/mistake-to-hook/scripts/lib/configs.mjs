@@ -55,10 +55,15 @@ const print = (data, before) => {
   const text = JSON.stringify(data, null, indent) + (before === null || before.endsWith('\n') ? '\n' : '');
   return before?.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text;
 };
-const isOurs = (group, dir) => isObject(group) && Array.isArray(group.hooks) && group.hooks.some((h) => {
+/** Position of our handler as [group, handler], or null. Other handlers in the same group belong to the user. */
+function locate(list, dir) {
+  for (const [g, group] of list.entries()) { const h = isObject(group) && Array.isArray(group.hooks) ? group.hooks.findIndex((x) => isOurs(x, dir)) : -1; if (h >= 0) return [g, h]; }
+  return null;
+}
+function isOurs(h, dir) {
   const text = [h?.command, ...(Array.isArray(h?.args) ? h.args : [])].join(' ').replace(/\\+/g, '/');
   return text.includes('.mistake-to-hook/runtime/hook.mjs') || text.includes(`${dir.replace(/\\+/g, '/')}/runtime/hook.mjs`);
-});
+}
 
 /** Text of the config with the entry added last, or updated in place. `before` is null for a new file. */
 export function addEntry(client, before, entry, dir, file) {
@@ -70,8 +75,9 @@ export function addEntry(client, before, entry, dir, file) {
   if (!isObject(data.hooks)) throw new Error(`"hooks" in ${file} is not an object, so nothing was changed`);
   if (data.hooks.PreToolUse === undefined) { data.hooks.PreToolUse = []; created.push('PreToolUse'); }
   if (!Array.isArray(data.hooks.PreToolUse)) throw new Error(`"PreToolUse" in ${file} is not a list, so nothing was changed`);
-  const list = data.hooks.PreToolUse; const at = list.findIndex((g) => isOurs(g, dir));
-  if (at < 0) list.push(entry); else if (JSON.stringify(list[at]) !== JSON.stringify(entry)) list[at] = entry; else return { text: before, created };
+  const list = data.hooks.PreToolUse; const at = locate(list, dir); const old = JSON.stringify(list);
+  if (!at) list.push(entry); else if (list[at[0]].hooks.length === 1) list[at[0]] = entry; else list[at[0]].hooks[at[1]] = entry.hooks[0];
+  if (JSON.stringify(list) === old) return { text: before, created };
   return { text: print(data, before), created };
 }
 
@@ -83,8 +89,8 @@ export function removeEntry(client, before, dir, file, created = ['file', 'hooks
   if (client === 'antigravity') { found = NAME in data; delete data[NAME]; } else {
     const list = data.hooks?.PreToolUse;
     if (Array.isArray(list)) {
-      const at = list.findIndex((g) => isOurs(g, dir)); found = at >= 0; shifted = found && at < list.length - 1;
-      if (found) list.splice(at, 1);
+      const at = locate(list, dir); found = at !== null;
+      if (found) { const own = list[at[0]].hooks; shifted = at[0] < list.length - 1 || at[1] < own.length - 1; own.splice(at[1], 1); if (!own.length) list.splice(at[0], 1); }
       if (found && !list.length && created.includes('PreToolUse')) delete data.hooks.PreToolUse;
       if (found && !Object.keys(data.hooks).length && created.includes('hooks')) delete data.hooks;
     }

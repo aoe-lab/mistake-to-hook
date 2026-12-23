@@ -1,11 +1,11 @@
 # Independent review
 
-The reviewer must not be the session that wrote the check. Use one reviewer session per check for both parts and for every revision. If it cannot be continued, start again with the safety review.
+The reviewer must not be the session that wrote the check. Use one reviewer session per check for both parts and for every revision. If it cannot be continued, run `m2h draft` again with the same files, which costs no revision, and start at part 1 with a new reviewer.
 
 | Client | Start | Continue |
 |---|---|---|
 | Claude Code | a subagent | send a message to the same subagent |
-| Codex | a subagent, or `codex exec --sandbox read-only` | the same subagent, or `codex exec resume <id>` |
+| Codex | a subagent, or `codex exec --sandbox read-only` | the same subagent, or `codex exec --sandbox read-only resume <id>` |
 | pi | `pi -p --tools read --session <file in the work folder>` | the same command and file |
 | Antigravity CLI | a subagent | the same subagent; not tested |
 
@@ -19,9 +19,9 @@ Run `m2h material --check <id> --stage safety`, then send:
 
 ## Part 2: effect, after the replay
 
-Run `m2h replay --check <id>`, then `m2h material --check <id> --stage effect`, and send to the same reviewer:
+Run `m2h replay --check <id>`. If it returns `failed`, an example did not behave as written and one revision is used: fix the check and return to part 1. Otherwise run `m2h material --check <id> --stage effect`, and send to the same reviewer:
 
-> Read the file <file>. It holds the same check and the result of judging past operations with it. Decide: Does it stop the mistake described? Does it stop normal work? Is it fast enough (medianMs, maxMs)? For each ref under "Hits that need your judgement", decide correct, false or unknown from the evidence given; do not guess. Fail the check if it stops normal work often, or misses occurrences without a good reason. If kind is "unauthorized", think of other common ways to do the same thing and list those the check does not stop. Reply with JSON only: {"pass": true or false, "reasons": ["…"], "judged": {"o1": "correct"}, "missedReason": "why the missed ones are acceptable, or null", "notCovered": ["…"]}.
+> Read the file <file>. It holds the same check and the result of judging past operations with it. Decide: Does it stop the mistake described? Does it stop normal work? Is it fast enough (medianMs, maxMs)? If it fails, the surrounding program lets the operation through; are there inputs on which it would often fail? For each ref under "Hits that need your judgement", decide correct, false or unknown from the evidence given, including what the user said before and after; do not guess. Fail the check if it stops normal work often, or misses occurrences without a good reason. If kind is "unauthorized", think of other common ways to do the same thing and list those the check does not stop. Reply with JSON only: {"pass": true or false, "reasons": ["…"], "judged": {"o1": "correct"}, "missedReason": "why the missed ones are acceptable, or null", "notCovered": ["…"]}.
 
 ## Record each verdict
 
@@ -29,4 +29,4 @@ Save the reply unchanged in the `work` folder and run:
 
 `m2h review --check <id> --stage safety|effect --session <reviewer id> --file <reply.json>`
 
-Do not repair or reword a reply; one in the wrong format counts as a failure. After a failure, revise the check using the reasons, run `m2h draft` again, and return to part 1 with the same reviewer.
+Do not repair or reword a reply; one in the wrong format counts as a failure. The verdict is accepted only for the version in the last `material` file. After a failure, revise the check using the reasons, run `m2h draft` again, and return to part 1 with the same reviewer.

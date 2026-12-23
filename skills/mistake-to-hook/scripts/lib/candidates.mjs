@@ -5,6 +5,7 @@ export const BATCH_LIMIT = 200000;
 const HEADINGS = 500; // room for the headings and the notice around the text
 const SEPARATOR = 2;
 const OPS_PER_TURN = 3;
+const OPS_BEFORE_CORRECTION = 15;
 const OVERLAP_TURNS = 4;
 const TURNS_PER_PART = 40;
 export const CUES = /不要|别再|不能|不对|错了|搞错|为什么又|怎么又|说过|禁止|以后|没让|谁让|不应该|重新|撤销|\b(?:no|don'?t|stop|wrong|never|again|instead|why did|shouldn'?t|revert|undo|not what|told you|always)\b/i;
@@ -37,12 +38,12 @@ function conversationParts({ ops, messages }) {
   const parts = [];
   for (const s of sessions.values()) {
     if (!s.items.some((i) => i.message)) continue;
-    s.items.sort((a, b) => a.line - b.line || (a.op ? -1 : 1));
+    s.items.sort((a, b) => a.time - b.time || a.line - b.line || (a.op ? -1 : 1)); // subagents write to files of their own, so lines of one session can overlap
     const turns = []; let before = [];
     for (const i of s.items) { if (i.op) before.push(i.op); else { turns.push({ before, message: i.message }); before = []; } }
     for (let i = 0; i < turns.length; i += TURNS_PER_PART) {
       const own = turns.slice(i, i + TURNS_PER_PART); const shared = turns.slice(Math.max(0, i - OVERLAP_TURNS), i);
-      const text = [`## ${s.client} | ${s.project} | session ${s.session.slice(0, 8)}`, ...[...shared, ...own].flatMap((t) => [...t.before.slice(-OPS_PER_TURN).map((o) => `[${o.ref}${o.ok === false ? ' failed' : ''}] ${o.type === 'edit' ? `edit ${o.files.map((f) => f.path).join(', ')}` : cut(o.command, 160)}`), `USER: ${t.message.text}`])].join('\n');
+      const text = [`## ${s.client} | ${s.project} | session ${s.session.slice(0, 8)}`, ...[...shared, ...own].flatMap((t) => { const shown = t.before.slice(CUES.test(t.message.text) ? -OPS_BEFORE_CORRECTION : -OPS_PER_TURN); const hidden = t.before.length - shown.length; return [...(hidden ? [`(${hidden} earlier operations not shown)`] : []), ...shown.map((o) => `[${o.ref}${o.ok === false ? ' failed' : ''}] ${o.type === 'edit' ? `edit ${o.files.map((f) => f.path).join(', ')}` : cut(o.command, 160)}`), `USER: ${t.message.text}`]; })].join('\n');
       parts.push({ text, messages: own.length, cues: own.filter((t) => CUES.test(t.message.text)).length });
     }
   }
@@ -75,6 +76,13 @@ export function renderBatch(batches, n, ignored = []) {
     ignored: ignored.map(({ id, title, problem }) => ({ id, title, problem })),
     text: `# Repeated errors\n\n${pick('error')}\n\n# Conversations\n\n${pick('talk')}`,
   };
+}
+
+/** Looks up operations that a batch did not show. */
+export function findOps({ ops }, { session = '', match = '', limit = 200 }) {
+  const wanted = match.toLowerCase();
+  const found = ops.filter((o) => o.session.startsWith(session) && `${o.command}\n${o.files.map((f) => f.path).join('\n')}`.toLowerCase().includes(wanted));
+  return { count: found.length, text: found.slice(0, limit).map((o) => `[${o.ref}${o.ok === false ? ' failed' : ''}] ${o.client} ${o.session.slice(0, 8)} ${o.type === 'edit' ? `edit ${o.files.map((f) => f.path).join(', ')}` : cut(o.command, 300)}`).join('\n') };
 }
 
 const listFile = () => inHome('ignored.json');

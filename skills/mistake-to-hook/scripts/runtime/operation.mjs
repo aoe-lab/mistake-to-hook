@@ -1,6 +1,4 @@
 // Turns each client's tool call into one shape, shared by history reading and live interception.
-import path from 'node:path';
-
 const file = (p, text) => ({ path: String(p ?? ''), text: String(text ?? '') });
 
 export function parsePatch(patch) {
@@ -16,10 +14,10 @@ export function parsePatch(patch) {
   return files;
 }
 
-/** Returns { type, command, files } or null when the tool is neither a shell call nor a file edit. */
+/** Returns { type, command, files, shell? } or null when the tool is neither a shell call nor a file edit. */
 export function fromTool(client, name, input) {
   const i = input ?? {};
-  const shell = (command) => (typeof command === 'string' ? { type: 'shell', command, files: [] } : null);
+  const shell = (command) => (typeof command === 'string' ? { type: 'shell', command, files: [], ...(/^powershell$/i.test(name) ? { shell: 'powershell' } : {}) } : null);
   const edit = (files) => ({ type: 'edit', command: '', files });
   if (client === 'claude') {
     if (name === 'Bash' || name === 'PowerShell') return shell(i.command);
@@ -47,7 +45,7 @@ export function fromTool(client, name, input) {
 export function shellOf(client, env = process.env) {
   if (client === 'pi') return 'bash';
   if (client === 'antigravity' || !env.SHELL) return 'unknown';
-  return path.basename(env.SHELL);
+  return env.SHELL.split(/[\\/]/).pop().replace(/\.exe$/i, '');
 }
 
 /** The only fields a check may see: all of them are known before the operation runs. */

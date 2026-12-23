@@ -56,7 +56,7 @@ Checks are plain functions in `~/.mistake-to-hook/checks`, or in the project's `
 
 - The scripts never use the network.
 - The text you agree to share goes to the model provider of the client you are using. Known secret formats are masked, but masking can miss some.
-- Reports, drafts, backups and ignored suggestions stay in `~/.mistake-to-hook`. Copied session text is deleted by the first scan after 7 days.
+- Reports, drafts, backups and ignored suggestions stay in `~/.mistake-to-hook`. Copied session text and review material are deleted by the first scan after 7 days. Reports and drafts keep the short examples in them until you delete them.
 
 ## What each client supports
 

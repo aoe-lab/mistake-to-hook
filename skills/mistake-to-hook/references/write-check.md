@@ -15,12 +15,12 @@ function check(op, tools) {
 
 Return `null` to let it through, or a sentence that says what is wrong. For a mistake in how something was written, include the correct form.
 
-**`op`**: `client`, `type` (`"shell"` or `"edit"`), `command`, `files` (`[{ path, text }]`, where `text` is only the new text), `cwd`, `shell` (`"zsh"`, `"bash"`, …, or `"unknown"`).
+**`op`**: `client`, `type` (`"shell"` or `"edit"`), `command`, `files` (`[{ path, text }]`, where `text` is only the new text), `cwd`, `shell` (`"zsh"`, `"bash"`, `"powershell"`, …, or `"unknown"`).
 
 **`tools`**
 - `exists(path, folder?)` → true or false, or `null` if it cannot tell.
 - `glob(pattern, folder?)` → matching paths, or `null` if it cannot tell. Treat `null` as "let it through".
-- `shell(command)` → `{ commands: [{ words: [{ value, glob, dynamic, quoted }], folder, nested? }] }`. Use this instead of splitting text: `echo "git push --force"` must not match. `glob` means an unquoted pattern, `folder` is where that command runs after any earlier `cd`; pass it to `exists` and `glob`. It is `null` when it cannot be known, and then they return `null` too. `dynamic` means the value holds a variable or substitution. Leading keywords such as `if`, `then`, `!` and `{` are removed; `VAR=x`, `sudo` and `env` are not.
+- `shell(command)` → `{ commands: [{ words: [{ value, glob, dynamic, quoted }], redirects, folder, nested? }] }`. Use this instead of splitting text: `echo "git push --force"` must not match. `glob` means an unquoted pattern, `folder` is where that command runs after any earlier `cd`; pass it to `exists` and `glob`. It is `null` when it cannot be known, and then they return `null` too. `dynamic` means the value holds a variable or substitution. `redirects` lists the files after `>` or `<`. Leading keywords such as `if`, `then`, `!` and `{` are removed; `VAR=x`, `sudo` and `env` are not.
 
 Nothing else exists: no modules, `process`, timers, promises or network. The script is refused if its code uses such names, `constructor`, `prototype`, or property names built from strings.
 

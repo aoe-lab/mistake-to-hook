@@ -52,6 +52,11 @@ function inside(project, file) {
   return real;
 }
 
+/** At project level, every file this project writes or deletes must really be inside the project. */
+function contained(at, ids) {
+  if (at.level === 'project') for (const f of ['registry.json', 'checks/x.js', 'runtime/hook.mjs', ...ids.map((i) => `checks/${i}.js`), ...runtimeFiles().map((r) => `runtime/${r}`)]) inside(at.project, path.join(at.dir, f));
+}
+
 function target(client, at) {
   const file = configFile(client, at.level, at.project);
   const real = at.level === 'project' ? inside(at.project, file) : realLocation(file);
@@ -72,20 +77,22 @@ function takePlan(id, kind) {
   return plan;
 }
 const registryDigest = (dir) => digest(read(path.join(dir, 'registry.json')));
+function same(t, plan) {
+  const now = target(t.client, plan);
+  if (now.real !== t.real || now.digest !== t.digest) throw new Error(`${t.file} changed after you saw the plan; make a new plan`);
+  return now;
+}
 function unchanged(plan) {
   if (registryDigest(plan.dir) !== plan.registry) throw new Error('the installed checks changed after you saw the plan; make a new plan');
-  for (const t of plan.targets) {
-    const now = target(t.client, plan);
-    if (now.real !== t.real || now.digest !== t.digest) throw new Error(`${t.file} changed after you saw the plan; make a new plan`);
-  }
+  for (const t of plan.targets) same(t, plan);
 }
 
 export function planInstall({ ids, clients, level, project }) {
   const at = place(level, project);
   if (!ids?.length || !clients?.length) throw new Error('choose at least one check and one client');
   for (const c of clients) if (!CLIENTS.includes(c)) throw new Error(`unknown client "${c}"`);
-  if (at.level === 'project') for (const f of ['registry.json', 'checks/x.js', 'runtime/hook.mjs', ...ids.map((i) => `checks/${i}.js`), ...runtimeFiles().map((f) => `runtime/${f}`)]) inside(at.project, path.join(at.dir, f));
-  loadRegistry(at.dir);
+  contained(at, ids);
+  const registry = loadRegistry(at.dir);
   const warnings = [];
   const checks = ids.map((id) => {
     const { source, meta, state } = requireStage(id, ['ready', 'installed'], 'install');
@@ -96,6 +103,13 @@ export function planInstall({ ids, clients, level, project }) {
       else if (meta.mode === 'ask' && !CAN_ASK[c]) warnings.push(`${c} cannot ask, so "${meta.title}" refuses the operation there`);
       else if (meta.mode === 'note' && !CAN_NOTE[c]) warnings.push(`${c} cannot show notes, so "${meta.title}" has no effect there`);
     }
+    const old = registry.checks.find((c) => c.id === id);
+    if (old && old.sha256 !== sha256(source)) {
+      warnings.push(`this replaces the installed check "${old.title}"`);
+      const lost = old.clients.filter((c) => !used.includes(c));
+      if (lost.length) warnings.push(`"${old.title}" stops working in ${lost.join(', ')}; choose these clients too to keep it there`);
+    }
+    if (old?.enabled === false) warnings.push(`"${old.title}" is turned off and stays off until you enable it`);
     return { id, title: meta.title, mode: meta.mode, clients: used, hash: state.hash, source };
   });
   const targets = clients.filter((c) => checks.some((k) => k.clients.includes(c))).map((c) => {
@@ -105,8 +119,12 @@ export function planInstall({ ids, clients, level, project }) {
   const files = [path.join(at.dir, 'registry.json'), ...ids.map((i) => path.join(at.dir, 'checks', `${i}.js`)), ...runtimeFiles().map((f) => path.join(at.dir, 'runtime', f))];
   if (level === 'user' && clients.includes('antigravity')) warnings.push('Antigravity shares user-level hooks between its CLI, IDE and desktop app, so the check applies to all three.');
   if (level === 'project') warnings.push('Once .mistake-to-hook/ is committed, everyone who trusts this project runs its code on their computer. The recorded SHA-256 does not mean they approved it. Review changes to that folder as executable code.');
+  if (level === 'project' && clients.includes('codex')) warnings.push('On Windows, Codex finds this hook only when it is started in the project folder.');
+  // Checks that came with the repository start running too, and this user has not seen them.
+  const alsoActive = level === 'project' ? registry.checks.filter((c) => !ids.includes(c.id) && c.enabled !== false && c.clients.some((k) => clients.includes(k))).map((c) => ({ id: c.id, title: c.title, mode: c.mode, clients: c.clients, source: read(path.join(at.dir, 'checks', `${c.id}.js`)) })) : [];
+  if (alsoActive.length) warnings.push(`the project already holds ${alsoActive.length} other check(s) that will run as well; see alsoActive`);
   const plan = savePlan({ kind: 'install', ...at, checks: checks.map(({ source, ...c }) => c), targets, registry: registryDigest(at.dir) });
-  return { plan, level, folder: at.dir, checks, configs: targets.map(({ real, digest: d, ...t }) => ({ ...t, ...(real !== t.file ? { writesTo: real } : {}) })), files, warnings };
+  return { plan, level, folder: at.dir, checks, configs: targets.map(({ real, digest: d, ...t }) => ({ ...t, ...(real !== t.file ? { writesTo: real } : {}) })), files, ...(alsoActive.length ? { alsoActive } : {}), warnings };
 }
 
 function backup(t) {
@@ -122,31 +140,31 @@ export function applyInstall(planId) {
   const plan = takePlan(planId, 'install');
   unchanged(plan);
   const drafts = plan.checks.map((c) => { const d = requireStage(c.id, ['ready', 'installed'], 'install'); if (d.state.hash !== c.hash) throw new Error(`"${c.id}" changed after you saw the plan`); return { ...d, use: c.clients }; });
-  if (plan.level === 'project') for (const f of ['registry.json', ...plan.checks.map((c) => `checks/${c.id}.js`), ...runtimeFiles().map((r) => `runtime/${r}`)]) inside(plan.project, path.join(plan.dir, f));
+  contained(plan, plan.checks.map((c) => c.id));
   for (const f of runtimeFiles()) put(plan, path.join(plan.dir, 'runtime', f), fs.readFileSync(path.join(RUNTIME, f), 'utf8'));
   const results = plan.targets.map((t) => {
     try {
-      const now = target(t.client, plan); const { text, created } = addEntry(t.client, now.before, t.entry, plan.dir, t.file);
+      const now = same(t, plan); const { text, created } = addEntry(t.client, now.before, t.entry, plan.dir, t.file);
       const saved = text === now.before ? null : backup(now);
       if (text !== now.before) {
-        put(plan, now.real, text);
         const all = records(); const key = recordKey(plan.dir, t.client);
         if (!all[key]) writeJson(inHome('installed.json'), { ...all, [key]: { created: [...(now.before === null ? ['file'] : []), ...created] } });
+        try { put(plan, now.real, text); } catch (e) { writeJson(inHome('installed.json'), all); throw e; }
       }
       return { client: t.client, ok: true, file: t.file, backup: saved, next: [AFTER[t.client], ...(plan.level === 'project' ? [PROJECT_TRUST[t.client]] : [])].join(' ') };
     } catch (e) { return { client: t.client, ok: false, file: t.file, error: e.message }; }
   });
   const done = results.filter((r) => r.ok).map((r) => r.client);
   const registry = loadRegistry(plan.dir);
-  for (const { source, meta, use } of drafts) {
+  for (const { source, meta, state, use } of drafts) {
     const at = registry.checks.findIndex((c) => c.id === meta.id); const old = registry.checks[at];
-    const same = old && old.sha256 === sha256(source);
-    const clients = CLIENTS.filter((c) => (use.includes(c) && done.includes(c)) || (same && old.clients.includes(c)));
+    const unchangedScript = old?.sha256 === sha256(source);
+    const clients = CLIENTS.filter((c) => (use.includes(c) && done.includes(c)) || (old?.clients.includes(c) && (unchangedScript || use.includes(c))));
     if (!clients.length) continue;
     put(plan, path.join(plan.dir, 'checks', `${meta.id}.js`), source);
-    const item = { id: meta.id, title: meta.title, mode: meta.mode, kind: meta.kind, words: meta.words, types: meta.types, clients, enabled: true, sha256: sha256(source) };
+    const item = { id: meta.id, title: meta.title, mode: meta.mode, kind: meta.kind, words: meta.words, types: meta.types, clients, enabled: old?.enabled ?? true, sha256: sha256(source) };
     if (at < 0) registry.checks.push(item); else registry.checks[at] = item;
-    setStage(meta.id, 'installed');
+    setStage(meta.id, 'installed', state.hash);
   }
   if (registry.checks.length) putRegistry(plan, registry);
   else removeFiles(plan);
@@ -157,10 +175,15 @@ export function planUninstall({ ids, level, project }) {
   const at = place(level, project); const { checks } = loadRegistry(at.dir);
   const chosen = ids?.length ? ids : checks.map((c) => c.id);
   for (const id of chosen) if (!checks.some((c) => c.id === id)) throw new Error(`"${id}" is not installed at this level`);
+  contained(at, chosen);
   const left = checks.filter((c) => !chosen.includes(c.id)); const warnings = [];
   const targets = CLIENTS.filter((c) => !left.some((k) => k.clients.includes(c))).flatMap((c) => {
     const file = configFile(c, at.level, at.project); if (!fs.existsSync(file)) return [];
-    const t = target(c, at); const r = removeEntry(c, t.before, at.dir, t.file, records()[recordKey(at.dir, c)]?.created);
+    const record = records()[recordKey(at.dir, c)]; let t; let r;
+    try { t = target(c, at); r = removeEntry(c, t.before, at.dir, t.file, record?.created); } catch (e) {
+      if (record || checks.some((k) => k.clients.includes(c))) throw e;
+      warnings.push(`${c} was not checked: ${e.message}`); return [];
+    }
     if (!r.found) return [];
     if (c === 'codex' && r.shifted) warnings.push('Codex hooks listed after this entry move up by one. Codex may ask you to trust them again in /hooks, and they do not run until then.');
     return [{ client: c, file: t.file, real: t.real, digest: t.digest, action: r.text === null ? 'delete' : 'modify' }];
@@ -171,10 +194,11 @@ export function planUninstall({ ids, level, project }) {
 
 export function applyUninstall(planId) {
   const plan = takePlan(planId, 'uninstall');
+  contained(plan, plan.ids);
   unchanged(plan);
   const results = plan.targets.map((t) => {
     try {
-      const now = target(t.client, plan); const all = records(); const key = recordKey(plan.dir, t.client);
+      const now = same(t, plan); const all = records(); const key = recordKey(plan.dir, t.client);
       const r = removeEntry(t.client, now.before, plan.dir, t.file, all[key]?.created); const saved = backup(now);
       if (r.text === null) fs.rmSync(now.real); else writeFile(now.real, r.text);
       delete all[key]; writeJson(inHome('installed.json'), all);
@@ -183,9 +207,9 @@ export function applyUninstall(planId) {
   });
   const failed = results.filter((r) => !r.ok).map((r) => r.client);
   const registry = loadRegistry(plan.dir);
-  registry.checks = registry.checks.filter((c) => !plan.ids.includes(c.id));
-  for (const id of plan.ids) fs.rmSync(path.join(plan.dir, 'checks', `${id}.js`), { force: true });
-  // A client whose entry could not be removed still starts the runtime, so it stays until that succeeds.
+  // Where an entry could not be removed, the check stays installed, so the same uninstall can be repeated.
+  registry.checks = registry.checks.flatMap((c) => { if (!plan.ids.includes(c.id)) return [c]; const clients = c.clients.filter((k) => failed.includes(k)); return clients.length ? [{ ...c, clients }] : []; });
+  for (const id of plan.ids) if (!registry.checks.some((c) => c.id === id)) fs.rmSync(path.join(plan.dir, 'checks', `${id}.js`), { force: true });
   if (registry.checks.length || failed.length) putRegistry(plan, registry);
   else removeFiles(plan);
   return { results, warnings: plan.warnings };
@@ -214,8 +238,9 @@ export function list({ level, project }) {
     const text = read(path.join(at.dir, 'runtime', f));
     if (text === null) problems.push(`runtime file ${f} is missing`); else if (text !== fs.readFileSync(path.join(RUNTIME, f), 'utf8')) problems.push(`runtime file ${f} differs from this version of the skill`);
   }
-  for (const c of clients) {
+  for (const c of CLIENTS) {
     const file = configFile(c, at.level, at.project);
+    if (!clients.includes(c)) { try { if (hasEntry(c, read(file), at.dir, file)) problems.push(`${c}: ${file} still holds an entry although no check is installed; uninstall again to remove it`); } catch { /* not ours to report */ } continue; }
     try {
       const text = read(file);
       if (text === null || !hasEntry(c, text, at.dir, file)) { problems.push(`${c}: its entry is missing from ${file}`); continue; }

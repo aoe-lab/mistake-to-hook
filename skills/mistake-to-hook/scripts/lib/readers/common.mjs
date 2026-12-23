@@ -37,12 +37,12 @@ export class Collector {
   addOp(o) {
     const key = `op:${o.id}`;
     if (this.seen.has(key) || !this.inRange(o.time)) return this.seen.get(key) ?? null;
-    const op = { ok: null, output: '', ...o, client: this.client, command: mask(o.command ?? '', TEXT_LIMIT), files: (o.files ?? []).map((f) => ({ path: f.path, text: mask(f.text, TEXT_LIMIT) })) };
+    const op = { ok: null, output: '', ...o, client: this.client, command: mask(o.command ?? '', TEXT_LIMIT), files: (o.files ?? []).map((f) => ({ path: redact(f.path), text: mask(f.text, TEXT_LIMIT) })) };
     this.seen.set(key, op); this.ops.push(op);
     return op;
   }
 
-  result(id, ok, output) { const op = this.seen.get(`op:${id}`); if (op && op.ok === null) { op.ok = ok; op.output = mask(output, OUTPUT_LIMIT); } }
+  result(id, ok, output) { const op = this.seen.get(`op:${id}`); if (op && op.ok === null) { op.ok = ok; const t = redact(output); op.output = t.length > OUTPUT_LIMIT ? copy(`${t.slice(0, OUTPUT_LIMIT / 2)}\n…\n${t.slice(-OUTPUT_LIMIT / 2)}`) : t; } }
 
   addMessage(m) {
     const key = `msg:${m.time}:${m.text}`;

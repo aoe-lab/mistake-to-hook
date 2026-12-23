@@ -20,16 +20,22 @@ export const segmentToRegExp = (s) => new RegExp(`^${s.replace(/\[[^\]]*\]|[*?]|
   return m.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 })}$`, 's');
 
+const HOME = () => process.env.HOME ?? process.env.USERPROFILE ?? '~';
+const expandHome = (p) => p.replace(/^~(?=[\\/]|$)/, HOME);
+export const supportedGlob = (pattern) => !/\*\*|[{}()~^#|]/.test(pattern.replace(/^~(?=[\\/]|$)/, ''));
+
 /** Lists files matching a pattern, or null when the pattern is not supported or too large to list. */
 export function globFiles(pattern, cwd) {
-  if (/\*\*|[{}()~^#|]/.test(pattern.replace(/^~(?=\/|$)/, ''))) return null;
-  const home = process.env.HOME ?? process.env.USERPROFILE ?? '';
-  const full = path.resolve(cwd || '.', pattern.replace(/^~(?=\/|$)/, home));
-  const root = path.parse(full).root;
-  let found = [root];
+  if (!supportedGlob(pattern)) return null;
+  const full = expandHome(pattern);
+  // Only the pattern may hold wildcards; the folder it starts in is taken literally.
+  const inHome = full !== pattern; const root = path.parse(full).root;
+  let found = [inHome ? HOME() : root || path.resolve(cwd || '.')];
+  const parts = (inHome ? pattern.slice(1) : full.slice(root.length)).split(/[\\/]/).filter((p) => p && p !== '.');
   let seen = 0;
-  for (const part of full.slice(root.length).split(/[\\/]/).filter(Boolean)) {
+  for (const part of parts) {
     const next = [];
+    if (part === '..') { found = [...new Set(found.map((p) => path.dirname(p)))]; continue; }
     const magic = /[*?[]/.test(part);
     const re = magic ? segmentToRegExp(part) : null;
     for (const dir of found) {
@@ -45,7 +51,6 @@ export function globFiles(pattern, cwd) {
   return found;
 }
 
-const expandHome = (p) => p.replace(/^~(?=[\\/]|$)/, process.env.HOME ?? process.env.USERPROFILE ?? '~');
 export const diskFiles = {
   exists: (p, cwd) => fs.existsSync(path.resolve(cwd || '.', expandHome(p))),
   glob: (p, cwd) => globFiles(p, cwd),
@@ -77,20 +82,20 @@ export function runCheck(source, op, { files = diskFiles, limitMs = CHECK_LIMIT_
     const context = vm.createContext(Object.create(null), { codeGeneration: { strings: false, wasm: false }, microtaskMode: 'afterEvaluate' });
     const install = vm.runInContext(`(function (setup) { 'use strict'; return (host) => { globalThis.__tools = setup(host); }; })(${SETUP})`, context);
     install(host);
-    const code = `(function () { 'use strict'; const tools = globalThis.__tools; delete globalThis.__tools;\n${source}\n;return JSON.stringify({ r: check(JSON.parse(${JSON.stringify(JSON.stringify(input))}), tools) ?? null }); })()`;
+    const code = `(function () { 'use strict'; const tools = globalThis.__tools; delete globalThis.__tools;\n${source}\n;try { return JSON.stringify({ r: check(JSON.parse(${JSON.stringify(JSON.stringify(input))}), tools) ?? null }); } catch (e) { let m = 'failed'; try { m = String(e.message); } catch {} return JSON.stringify({ failed: m }); } })()`;
     const text = new vm.Script(code, { filename: 'check.js' }).runInContext(context, { timeout: Math.max(1, Math.floor(limitMs)) });
     if (unknown) return { status: 'unknown' };
-    const { r } = JSON.parse(String(text));
+    if (typeof text !== 'string') return { status: 'error', error: 'failed' };
+    const { r, failed } = JSON.parse(text);
+    if (failed !== undefined) return { status: 'error', error: String(failed).slice(0, 200) };
     if (r === null || r === false) return { status: 'pass' };
     const reason = typeof r === 'string' ? r : r?.reason;
     if (typeof reason !== 'string' || !reason.trim()) return { status: 'error', error: 'returned something other than null or a reason' };
     return { status: 'hit', reason: reason.slice(0, 2000) };
-  } catch (e) {
+  } catch (e) { // a syntax error or the time limit; errors of the check itself were turned into text above
     if (unknown) return { status: 'unknown' };
     const timeout = e?.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT';
-    let message = 'failed';
-    try { message = String(e?.message ?? 'failed').slice(0, 200); } catch { /* hostile getter */ }
-    return { status: 'error', error: timeout ? 'timed out' : message };
+    return { status: 'error', error: timeout ? 'timed out' : e instanceof Error ? e.message.slice(0, 200) : 'failed' };
   }
 }
 
@@ -99,6 +104,7 @@ export function loadRegistry(dir) {
   if (!fs.existsSync(file)) return { version: 1, checks: [] };
   const data = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (data?.version !== 1 || !Array.isArray(data.checks)) throw new Error('registry.json has an unknown format');
+  for (const c of data.checks) if (!/^[a-z0-9][a-z0-9-]{0,60}$/.test(c?.id) || !Array.isArray(c.clients) || !Array.isArray(c.types)) throw new Error('registry.json holds an invalid check');
   return data;
 }
 

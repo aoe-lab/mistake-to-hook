@@ -1,6 +1,6 @@
 // Finds what the user recently said about an operation, in the current session's transcript.
 import fs from 'node:fs';
-import { contentText, isHumanText } from './human.mjs';
+import { humanText } from './human.mjs';
 import { redact } from './redact.mjs';
 
 const CHUNK = 256 * 1024;
@@ -8,22 +8,21 @@ const MAX_READ = 16 * 1024 * 1024;
 
 /** Text the user typed in one transcript line, or null. */
 export function userText(client, o) {
-  let text = null;
   if (client === 'claude') {
     if (o?.type !== 'user' || o.isMeta || o.isSidechain || o.isCompactSummary || o.toolUseResult) return null;
-    text = contentText(o.message?.content);
+    return humanText(o.message?.content);
   } else if (client === 'codex') {
     const p = o?.payload;
     if (o?.type !== 'response_item' || p?.type !== 'message' || p.role !== 'user') return null;
-    text = contentText(p.content);
+    return humanText(p.content);
   } else if (client === 'antigravity') {
     if (o?.type !== 'USER_INPUT' || (o.source && !/USER/.test(o.source))) return null;
-    text = typeof o.content === 'string' ? o.content.replace(/^\s*<USER_REQUEST>|<\/USER_REQUEST>[\s\S]*$/g, '') : contentText(o.content);
+    return humanText(typeof o.content === 'string' ? o.content.replace(/^\s*<USER_REQUEST>|<\/USER_REQUEST>[\s\S]*$/g, '') : o.content);
   } else if (client === 'pi') {
     if (o?.type !== 'message' || o.message?.role !== 'user') return null;
-    text = contentText(o.message.content);
+    return humanText(o.message.content);
   }
-  return text && isHumanText(text) ? text.trim() : null;
+  return null;
 }
 
 function* linesFromEnd(file) {

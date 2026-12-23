@@ -18,7 +18,7 @@ export async function read(file, c) {
     if (text) c.addMessage({ ...base, text });
     if (o.message?.role === 'toolResult') c.result(o.message.toolCallId, o.message.isError !== true, contentText(o.message.content));
     for (const b of Array.isArray(o.message?.content) ? o.message.content : []) {
-      if (b?.type === 'toolCall') { const t = fromTool('pi', b.name, b.arguments); if (t) c.addOp({ ...base, ...t, id: b.id, shell: shellOf('pi') }); }
+      if (b?.type === 'toolCall') { const t = fromTool('pi', b.name, b.arguments); if (t) c.addOp({ ...base, ...t, id: b.id, shell: t.shell ?? shellOf('pi') }); }
     }
   });
 }

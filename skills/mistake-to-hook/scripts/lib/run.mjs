@@ -8,11 +8,12 @@ const RUN_ID = /^[0-9]{8}-[0-9a-f]{6}$/;
 const file = (run, name) => { if (!RUN_ID.test(run)) throw new Error(`invalid run id "${run}"`); return inHome('runs', run, name); };
 
 const KEEP_DAYS = 7;
-/** Runs hold session text, so old ones are deleted. */
+/** Runs and review material hold session text, so old ones are deleted. */
 function dropOldRuns() {
-  const dir = inHome('runs');
-  if (!fs.existsSync(dir)) return;
-  for (const name of fs.readdirSync(dir)) if (RUN_ID.test(name) && fs.statSync(inHome('runs', name)).mtimeMs < Date.now() - KEEP_DAYS * 86400000) fs.rmSync(inHome('runs', name), { recursive: true });
+  const old = (f) => fs.statSync(f).mtimeMs < Date.now() - KEEP_DAYS * 86400000;
+  const names = (d) => (fs.existsSync(inHome(d)) ? fs.readdirSync(inHome(d)) : []);
+  for (const id of names('drafts')) for (const f of ['replay.json', 'review-safety.txt', 'review-effect.txt']) { const p = inHome('drafts', id, f); if (fs.existsSync(p) && old(p)) fs.rmSync(p); }
+  for (const name of names('runs')) if (RUN_ID.test(name) && old(inHome('runs', name))) fs.rmSync(inHome('runs', name), { recursive: true });
 }
 
 export async function createRun(options) {
@@ -42,7 +43,10 @@ export function saveConsent(run, { excludeClients = [], excludeProjects = [] }) 
   return overview(scoped(run));
 }
 
-const inProject = (project, p) => project === p || project.startsWith(p.replace(/[\\/]+$/, '') + (p.includes('\\') ? '\\' : '/'));
+function inProject(project, p) {
+  const root = p.replace(/[\\/]+$/, '') || p;
+  return project === root || (root !== '' && project.startsWith(/[\\/]$/.test(root) ? root : root + (root.includes('\\') ? '\\' : '/')));
+}
 
 /** The only way later steps read records: without the excluded sources, and only after consent. */
 export function scoped(run) {

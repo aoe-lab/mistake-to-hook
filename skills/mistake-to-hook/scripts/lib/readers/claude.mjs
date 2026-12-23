@@ -17,7 +17,7 @@ export async function read(file, c) {
     const text = userText('claude', o);
     if (text) c.addMessage({ ...base, text });
     for (const b of Array.isArray(o.message?.content) ? o.message.content : []) {
-      if (b?.type === 'tool_use') { const t = fromTool('claude', b.name, b.input); if (t) c.addOp({ ...base, ...t, id: b.id, shell: shellOf('claude') }); }
+      if (b?.type === 'tool_use') { const t = fromTool('claude', b.name, b.input); if (t) c.addOp({ ...base, ...t, id: b.id, shell: t.shell ?? shellOf('claude') }); }
       if (b?.type === 'tool_result') c.result(b.tool_use_id, b.is_error !== true, contentText(b.content));
     }
   });

@@ -9,6 +9,8 @@ A mistake goes into the report when either is true:
 
 Decide by meaning. "Don't merge again without my approval" is a correction; "don't show the header on mobile" is a requirement. Merge entries that have the same cause, even when their error texts differ. Count from the operation ids; do not estimate.
 
+A correction is often about an operation further back. If the text says that earlier operations are not shown, look them up with `m2h ops --run <run> --match "<word>"`, or `--session <first characters>`, and read the file it names. Do not report a correction without the operation it is about.
+
 Entries marked `IGNORED`, and mistakes that mean the same as one in the `ignored` list, go only in the last section.
 
 ## Can a hook stop it?

@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import { CLIENTS } from '../runtime/adapters.mjs';
 import { sha256 } from '../runtime/engine.mjs';
+import { tally } from './tally.mjs';
 import { inHome, readJson, safeId, writeFile, writeJson } from './store.mjs';
 
 export const MAX_REVISIONS = 2;
@@ -38,10 +39,12 @@ export function saveDraft(d, runId) {
   validateDraft(d);
   const { source, ...meta } = { ...d, words: d.words ?? [], errorPattern: d.errorPattern ?? null, run: runId };
   const old = readJson(file(d.id, 'state.json'), null);
-  if (old?.stage === 'dropped') throw new Error(`"${d.id}" was dropped after ${MAX_REVISIONS} revisions`);
+  const sameRun = old && readMeta(d.id).run === runId;
+  if (old?.stage === 'dropped' && sameRun) throw new Error(`"${d.id}" was dropped after ${MAX_REVISIONS} revisions`);
+  const carried = sameRun && old.stage !== 'installed' ? old : null; // revisions are counted within one run
   writeFile(file(d.id, 'check.js'), source);
   writeJson(file(d.id, 'meta.json'), meta);
-  return save(d.id, { stage: 'draft', hash: contentHash(source, meta), rejections: old?.stage === 'installed' ? 0 : old?.rejections ?? 0, session: old?.stage === 'installed' ? null : old?.session ?? null, history: old?.history ?? [], verdicts: {} });
+  return save(d.id, { stage: 'draft', hash: contentHash(source, meta), rejections: carried?.rejections ?? 0, session: carried?.session ?? null, history: old?.history ?? [], verdicts: {} });
 }
 
 /** Loads a draft and returns it to "draft" when its content no longer matches what was reviewed. */
@@ -71,6 +74,7 @@ export function recordVerdict(id, stage, verdict, session) {
   if (!STAGE_BEFORE[stage]) throw new Error('stage must be "safety" or "effect"');
   const { state, meta } = requireStage(id, [STAGE_BEFORE[stage]], `record the ${stage} review of`);
   if (stage === 'safety' && state.scanned !== state.hash) throw new Error(`run the local scan of "${id}" first`);
+  if (state.material?.[stage] !== state.hash) throw new Error(`create the ${stage} review material of "${id}" again: the reviewer has not seen this version`);
   if (!session) throw new Error('the reviewer session id is required');
   if (stage === 'effect' && state.session !== session) {
     save(id, { ...state, stage: 'draft', session: null, verdicts: {} });
@@ -86,8 +90,18 @@ export function recordVerdict(id, stage, verdict, session) {
     if (r.hash !== state.hash) throw new Error(`replay "${id}" again: its content changed`);
     if (r.missed.length && !verdict.missedReason) return reject(id, stage, [`${r.missed.length} known occurrence(s) were missed and the verdict gives no reason`]);
   }
-  return save(id, { ...state, session, stage: stage === 'safety' ? 'safe' : 'ready', verdicts: { ...state.verdicts, [stage]: verdict } });
+  return save(id, { ...state, session, stage: stage === 'safety' ? 'safe' : 'ready', verdicts: { ...state.verdicts, [stage]: verdict }, ...(stage === 'effect' ? { tally: tally(id, verdict.judged) } : {}) });
 }
 
-export const markScanned = (id) => { const { state } = load(id); return save(id, { ...state, scanned: state.hash }); };
-export const setStage = (id, stage) => { const { state } = load(id); return save(id, { ...state, stage }); };
+/** Refuses to continue when the draft is no longer the version the caller worked with. */
+function current(id, hash) {
+  const { state } = load(id);
+  if (state.hash !== hash) throw new Error(`"${id}" was changed by someone else in the meantime; start again from its new version`);
+  return state;
+}
+export const markScanned = (id, hash = load(id).state.hash) => save(id, { ...current(id, hash), scanned: hash });
+export const markMaterial = (id, stage, hash) => { const s = current(id, hash); return save(id, { ...s, material: { ...s.material, [stage]: hash } }); };
+export function setStage(id, stage, hash) {
+  const s = current(id, hash);
+  return save(id, { ...s, stage, material: stage === 'replayed' ? { safety: s.material?.safety } : s.material });
+}

@@ -15,7 +15,7 @@ export default function mistakeToHook(pi) {
     try {
       const op = fromTool('pi', event.toolName, event.input);
       if (!op) return undefined;
-      const result = runChecks(dir, { ...op, client: 'pi', cwd: ctx.cwd, shell: shellOf('pi') });
+      const result = runChecks(dir, { ...op, client: 'pi', cwd: ctx.cwd, shell: op.shell ?? shellOf('pi') });
       const words = result.hits.filter((h) => h.kind === 'unauthorized').flatMap((h) => h.words);
       const quote = words.length ? recentUserWords('pi', ctx.sessionManager.getBranch(), words) : null;
       const mode = effectiveMode('pi', result.mode, ctx.hasUI);

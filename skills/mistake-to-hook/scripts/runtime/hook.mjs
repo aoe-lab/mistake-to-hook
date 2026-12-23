@@ -12,6 +12,7 @@ try {
   const { runChecks } = await import('./engine.mjs');
   const { recentUserWords } = await import('./transcript.mjs');
   let raw = '';
+  process.stdin.setEncoding('utf8');
   for await (const chunk of process.stdin) raw += chunk;
   const { op, transcript } = parseInput(client, JSON.parse(raw));
   if (op) {

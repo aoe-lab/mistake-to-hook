@@ -24,7 +24,7 @@ For "list", "disable", "enable" or "uninstall", go to **Manage installed checks*
 
 ## 1. Start
 
-Run `m2h doctor`. If Node.js is missing or too old, say so and stop. Note the `work` and `reports` folders it prints.
+Run `m2h doctor`. If Node.js is missing or older than 22, tell the user to install it from https://nodejs.org or with their package manager, and stop. Note the `work` and `reports` folders it prints.
 
 Run `m2h scan --days 7`, or the range the user asked for. It reads sessions of all four clients on this computer, masks secrets, and prints only counts.
 
@@ -33,10 +33,10 @@ Run `m2h scan --days 7`, or the range the user asked for. It reads sessions of a
 Show, from `sources` and `status`:
 
 - sessions and characters by client and project; list the largest ten and sum up the rest;
-- every client that is not `ok`, with its reason. Never present it as "no problems";
+- every client that is not `ok`, with its reason, including lines or commands that could not be read. Never present it as "no problems";
 - that the selected text will be sent to the model provider of this client, and that masking can miss a secret.
 
-Ask whether to continue and what to leave out. Then run `m2h consent --run <run> [--exclude-client <c>]… [--exclude-project <folder>]…`.
+Ask whether to continue and what to leave out. Then run `m2h consent --run <run> [--exclude-client <c>]… [--exclude-project <folder>]…`. If it returns no batches, there is nothing to analyse: say so and stop.
 
 ## 3. Read and report
 
@@ -51,7 +51,7 @@ For each mistake a hook can stop, ask:
 3. Which clients, from those where the mistake can happen. See `references/clients.md`.
 4. Refuse, ask, or only note. Say what really happens on a client that lacks the chosen mode.
 
-Recommend an answer for each. For "stop suggesting it", run `m2h ignore add --title … --problem … --key <each error key>`.
+Recommend an answer for each. For "stop suggesting it", write `{ "title": …, "problem": …, "keys": [each error key] }` to a file in the `work` folder and run `m2h ignore add --file <file>`. Never put text from a session on a command line.
 
 ## 5. Write and review the checks
 
@@ -59,7 +59,7 @@ For each chosen mistake, follow `references/write-check.md`, then `references/re
 
 `draft` → safety review → `replay` → effect review → `ready`
 
-A rejected check may be revised twice. After that it is dropped: tell the user why and go on with the others.
+Give each check an id that is not installed yet, unless it is meant to replace that check. A rejected check may be revised twice. After that it is dropped: tell the user why and go on with the others.
 
 ## 6. Prepare the installation
 
@@ -72,14 +72,15 @@ For every check run `m2h show --check <id>` and show the user:
 - the complete code;
 - caught, wrongly stopped, missed and undetermined counts, and "estimated" when `estimated` is true;
 - the reviewer's reasons, why anything was missed, and every form in `notCovered`;
-- the files that will change, the entry added to each, and all warnings from the plan.
+- the files that will change, the entry added to each, and all warnings from the plan;
+- the code of every check in `alsoActive`: it came with the project and will run too.
 
 Ask for confirmation. Only after a yes, run `m2h install --plan <plan>`. Report each client separately, with its `next` step: Codex hooks do nothing until the user trusts them. If a plan is refused because something changed, make a new plan and ask again.
 
 ## Manage installed checks
 
-- `m2h list --level user`, and `m2h list --level project --project <folder>` for the current project. Report every entry in `problems`.
+- `m2h list --level user`, and `m2h list --level project --project <folder>` for the current project. Report every entry in `problems`. Installing the check again with the usual plan repairs a missing entry, a wrong Node.js path or a changed runtime file.
 - `m2h disable` or `m2h enable` with `--check <id> --level …`.
 - `m2h uninstall [--check <id>] --level …` makes a plan. Show it, ask, then run `m2h uninstall --plan <plan>`.
 - `m2h ignore list` and `m2h ignore remove --id <id>` bring back a suggestion.
-- A check reported as changed needs the full review: start again at step 5 with a new scan.
+- A check reported as changed does not run. Ask the user which they want: `m2h install --check <id> …` puts the approved version back; to keep the change, do steps 1 to 3 and then review the changed script, `checks/<id>.js` in the folder that `list` prints, from step 5.

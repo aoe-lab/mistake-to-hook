@@ -45,6 +45,8 @@ export function splitSource(source) {
 export function scanCheck(source) {
   const { code, literals } = splitSource(source);
   const blocked = [];
+  // These end a line for JavaScript, or reorder text on screen, without showing it.
+  if (/[\u2028\u2029\u202a-\u202e\u2066-\u2069]|\r(?!\n)/.test(source)) blocked.push('invisible control character');
   if (/\\u/.test(code)) blocked.push('escaped identifier');
   for (const w of [...BANNED, ...PROPERTIES]) if (new RegExp(`(?<![\\w$])${w.replace('$', '\\$')}(?![\\w$])`).test(code)) blocked.push(w);
   for (const m of source.matchAll(/\[\s*(['"`])((?:\\.|(?!\1).)*)\1\s*\]/g)) if (PROPERTIES.includes(m[2]) || /\\/.test(m[2])) blocked.push(`["${m[2]}"]`);
