@@ -1,6 +1,6 @@
 import { createRun, saveConsent } from '../../skills/mistake-to-hook/scripts/lib/run.mjs';
 import { reviewMaterial } from '../../skills/mistake-to-hook/scripts/lib/material.mjs';
-import { markScanned, recordVerdict, saveDraft } from '../../skills/mistake-to-hook/scripts/lib/review-state.mjs';
+import { load, markScanned, recordVerdict, saveDraft, versionCode } from '../../skills/mistake-to-hook/scripts/lib/review-state.mjs';
 import { GLOB, tempDir } from './install.mjs';
 
 /** Gives the test its own private folder, a run over `h`, and the user's consent. */
@@ -20,4 +20,4 @@ export const PASS = { pass: true, reasons: ['fine'] };
 export const FAIL = { pass: false, reasons: ['too broad'] };
 export function makeSafe(d, run) { saveDraft(d, run); markScanned(d.id); return review(d.id, 'safety'); }
 /** Hands the material to a reviewer and records the answer, like the skill does. */
-export function review(id, stage, verdict = PASS, session = 'reviewer-1') { reviewMaterial(id, stage); return recordVerdict(id, stage, verdict, session); }
+export function review(id, stage, verdict = PASS, session = 'reviewer-1') { reviewMaterial(id, stage); return recordVerdict(id, stage, verdict && { version: versionCode(load(id).state.hash), ...verdict }, session); }

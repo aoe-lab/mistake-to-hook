@@ -20,8 +20,12 @@ export function readLiteral(src, i) {
     if (q === '`' && c === '$' && src[j + 1] === '{') return null;
     if (c !== '\\') { value += c; continue; }
     const e = src[++j];
-    const hex = e === 'x' ? src.slice(j + 1, j + 3) : e === 'u' ? (/^\{([0-9a-f]+)\}/i.exec(src.slice(j + 1))?.[0] ?? src.slice(j + 1, j + 5)) : '';
-    if (hex) { value += String.fromCodePoint(parseInt(hex.replace(/[{}]/g, ''), 16)); j += hex.length; } else if (e === '\n') { /* line continuation */ } else value += ESCAPES[e] ?? e;
+    if (e === 'x' || e === 'u') {
+      const m = (e === 'x' ? /^[0-9a-f]{2}/i : /^(?:\{([0-9a-f]{1,6})\}|[0-9a-f]{4})/i).exec(src.slice(j + 1, j + 9));
+      const code = m ? parseInt(m[1] ?? m[0], 16) : Infinity;
+      if (code > 0x10ffff) return null; // not a valid literal
+      value += String.fromCodePoint(code); j += m[0].length;
+    } else if (e !== '\n') value += ESCAPES[e] ?? e; // a backslash before a line break joins the lines
   }
   return null;
 }
@@ -43,10 +47,35 @@ function callArguments(src, at) {
   return out;
 }
 
+/** The script with comments and the contents of strings blanked, so that only real code is searched. Keeps every position. */
+function codeOnly(src) {
+  let out = ''; let i = 0; let last = ''; const open = []; // for each "${" that is open: how many braces are open in it
+  const keep = (n) => { out += src.slice(i, i + n); last = src[i + n - 1] ?? last; i += n; };
+  const blank = (end) => { out += src.slice(i, end).replace(/[^\n]/g, ' '); i = Math.min(end, src.length); };
+  const template = () => {
+    let e = i; while (e < src.length && src[e] !== '`' && !src.startsWith('${', e)) e += src[e] === '\\' ? 2 : 1;
+    blank(e); if (src[i] === '$') { keep(2); open.push(0); } else keep(1);
+  };
+  while (i < src.length) {
+    const c = src[i];
+    if (src.startsWith('//', i)) { const e = src.indexOf('\n', i); blank(e < 0 ? src.length : e); continue; }
+    if (src.startsWith('/*', i)) { const e = src.indexOf('*/', i + 2); blank(e < 0 ? src.length : e + 2); continue; }
+    if (c === '"' || c === "'") { let e = i + 1; while (e < src.length && src[e] !== c) e += src[e] === '\\' ? 2 : 1; keep(1); blank(e); keep(1); continue; }
+    if (c === '`') { keep(1); template(); continue; }
+    // A slash where a value is expected starts a pattern, which may hold quotes.
+    const pattern = c === '/' && (last === '' || '(,=:[!&|?{};+'.includes(last) || /\breturn\s*$/.test(out.slice(-20))) && /^\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\//.exec(src.slice(i, i + 2000));
+    if (pattern) { keep(1); blank(i + pattern[0].length - 2); keep(1); continue; }
+    if (open.length && c === '{') open[open.length - 1]++;
+    if (open.length && c === '}' && open[open.length - 1]-- === 0) { open.pop(); keep(1); template(); continue; }
+    if (/\s/.test(c)) { out += c; i++; } else keep(1);
+  }
+  return out;
+}
+
 /** Finds the calls written inside a code-mode script. A value that is not a plain literal counts as unparsed. */
 export function parseCodeMode(src) {
   const calls = []; let unparsed = 0;
-  for (const m of src.matchAll(/\btools\.(exec_command|apply_patch)\s*\(\s*/g)) {
+  for (const m of codeOnly(src).matchAll(/\btools\.(exec_command|apply_patch)\s*\(\s*/g)) {
     const at = m.index + m[0].length;
     const own = callArguments(src, at);
     const field = (name) => {
@@ -54,9 +83,10 @@ export function parseCodeMode(src) {
       return k ? readLiteral(src, at + k.index + k[0].length) : undefined;
     };
     const lit = m[1] === 'apply_patch' && src[at] !== '{' ? readLiteral(src, at) : field(m[1] === 'apply_patch' ? '(?:input|patch|command)' : 'cmd');
-    const tail = lit ? src.slice(lit.end, lit.end + 20).trimStart() : '';
-    if (!lit || !/^[,})]/.test(tail)) { unparsed++; continue; }
+    const whole = (l) => l !== null && l !== undefined && /^[,})]/.test(src.slice(l.end, l.end + 20).trimStart());
+    // A folder that cannot be read counts too: the operation could belong to a project the user leaves out.
     const dir = m[1] === 'exec_command' ? field('workdir') : undefined;
+    if (!whole(lit) || (dir !== undefined && !whole(dir)) || (m[1] === 'exec_command' && /[{,]\s*workdir\s*[,}]/.test(own))) { unparsed++; continue; }
     calls.push({ tool: m[1] === 'apply_patch' ? 'apply_patch' : 'Bash', command: lit.value, workdir: dir?.value });
   }
   return { calls, unparsed };
@@ -72,7 +102,7 @@ export async function read(file, c) {
     if (!['session_meta', 'turn_context', 'response_item'].includes(o.type)) return;
     c.known++;
     if (o.type === 'session_meta') { session = p.id ?? session; version = p.cli_version ?? version; }
-    if (p.cwd) cwd = p.cwd;
+    if (p.cwd) { cwd = p.cwd; c.start(session, cwd, o.type === 'session_meta'); }
     const base = { session, project: cwd, cwd, time: timeOf(o.timestamp), line: n, version };
     const text = userText('codex', o);
     if (text) c.addMessage({ ...base, text });
@@ -91,7 +121,7 @@ export async function read(file, c) {
     }
     if (/^(?:custom_tool|function)_call_output$/.test(p.type ?? '') && groups.get(p.call_id) === 1) {
       const t = outputText(p.output); const code = exitCode(t);
-      c.result(p.call_id, code === null ? !/^(?:Script failed|error:|Command blocked)/im.test(t) : code === 0, t);
+      c.result(p.call_id, p.output === undefined ? null : code === null ? !/^(?:Script failed|error:|Command blocked)/im.test(t) : code === 0, t);
     }
   });
 }

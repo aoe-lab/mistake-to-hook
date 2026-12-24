@@ -109,6 +109,9 @@ test('an unknown result neither clears a mistake nor counts as normal, and a com
   assert.equal(one([...old, ...newer(true)], old, 'run').maybeFixed, true);
   assert.equal(one([...old, ...newer(null)], old, 'run').maybeFixed, false);
   const again = op({ ok: null, version: '1.2.0' }); assert.deepEqual([one([...old, ...newer(true), again], [...old, again], 'run').version, one([...old, ...newer(true), again], [...old, again], 'run').maybeFixed], ['1.2.0', false]);
+  const undated = op({ version: undefined, time: 9 }); assert.equal(one([...old, ...newer(true), undated], [...old, undated], 'run').maybeFixed, null);
+  const allowed = newer(true); assert.equal(seen(historyOf([...old, ...allowed]), [...old, ...allowed], 'run', { corrected: true })[0].maybeFixed, false);
+  const back = op({ version: '0.9.0', time: 86400000 }); assert.deepEqual([one([...old, back], [...old, back]).last, one([...old, back], [...old, back]).version], ['1970-01-02', '0.9.0']);
   const edit = op({ type: 'edit', command: '', files: [{ path: 'a.go', text: 'package wrong' }] });
   assert.equal(one([edit], [edit], 'package wrong').times, 1); assert.throws(() => one([edit], [edit], 'typo'), /in none of these/);
 });
@@ -143,6 +146,13 @@ test('many kinds of errors do not push the conversations out of the first batch'
   claudeSession(h, 's1', '/p', ['stop doing that', ...steps]); claudeSession(h, 's2', '/p', ['no, wrong file', ...steps]);
   const b = buildBatches(scoped(await agreedRun(h))); const views = b.map((_, i) => renderBatch(b, i + 1));
   assert.match(views[0].text, /stop doing that/); assert.ok(views.every((v) => v.characters <= BATCH_LIMIT)); assert.equal(views.map((v) => v.text.match(/key: shell:error in/g)?.length ?? 0).reduce((x, y) => x + y), 300);
+});
+
+test('the first batch keeps a conversation that fills half of it', async () => {
+  const h = home(); const word = (i) => String.fromCharCode(97 + (i % 26), 97 + Math.floor(i / 26));
+  const steps = Array.from({ length: 300 }, (_, i) => ({ cmd: `tool ${'x'.repeat(250)}`, out: `error in ${word(i)} ${'y'.repeat(250)}`, fail: true }));
+  for (const s of ['s1', 's2']) claudeSession(h, s, '/p', [...Array.from({ length: 48 }, (_, i) => `stop ${s} M${i}M ${'word '.repeat(198)}`), ...steps]);
+  const b = buildBatches(scoped(await agreedRun(h))); assert.ok(b[0].messages > 0); assert.ok(b.every((x) => x.characters <= BATCH_LIMIT));
 });
 
 test('long conversations are split, never cut', async () => {

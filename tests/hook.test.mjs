@@ -167,3 +167,12 @@ test('every client: a file edit is judged, and unreadable input lets the operati
   const agy = runHook(dir, 'antigravity', '{oops'); assert.equal(agy.code, 0); assert.equal(agy.json.decision, 'allow'); assert.match(agy.json.reason, /did not check/);
   const broken = runHook(installed([{ ...GLOB, source: "function check() { throw new Error('x'); }" }]), 'antigravity', hookInput('antigravity', 'ls', cwd)); assert.equal(broken.json.decision, 'allow');
 });
+
+test('a pattern form that cannot be judged, and a folder that does not exist, are unknown', () => {
+  const cwd = tempDir(); fs.writeFileSync(path.join(cwd, '1.log'), '');
+  const run = (source, command) => runCheck(source, { client: 'claude', type: 'shell', command, files: [], cwd, shell: 'zsh' }).status;
+  for (const command of ['ls [[:digit:]]*.log', 'ls []a]*.log', 'cd missing; ls 1*', 'cd missing || ls 1*', 'printf x > foo1; ls foo*', "awk 'BEGIN { print > \"foo1\" }'; ls foo*"]) assert.equal(run(GLOB.source, command), 'pass', command);
+  assert.equal(run(GLOB.source, 'echo x 2>/dev/null; ls foo*'), 'hit');
+  for (const command of ['gh pr list --search merge', 'echo gh pr merge 12']) assert.equal(run(MERGE.source, command), 'pass', command);
+  for (const command of ['gh -R o/r pr merge 12', 'GH_TOKEN=x /usr/bin/gh pr merge 12', 'sudo gh pr merge 12', 'gh api -X PUT repos/o/r/pulls/12/merge']) assert.equal(run(MERGE.source, command), 'hit', command);
+});

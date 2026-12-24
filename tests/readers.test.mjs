@@ -72,7 +72,7 @@ test('a half-written line is skipped and counted; an unknown format is reported'
   fs.appendFileSync(claudeSession(h, 's1', '/p', ['one', { cmd: 'ls' }]), '{"type":"user","message":{"ro');
   rawFile(path.join(h, '.pi/agent/sessions/x/p.jsonl'), [{ kind: 'new' }, { kind: 'newer' }]);
   const { claude, pi } = await read(h);
-  assert.equal(claude.ops.length, 1); assert.equal(claude.messages.length, 1); assert.equal(claude.stats.badLines, 1);
+  assert.equal(claude.ops.length, 1); assert.equal(claude.messages.length, 1); assert.deepEqual([claude.stats.cutLines, claude.stats.badLines, claude.status], [1, 0, 'ok']);
   assert.equal(pi.status, 'unknown format');
 });
 
@@ -134,5 +134,28 @@ test('a client whose results or projects cannot be read is not reported as fine'
 test('codex: older function calls are read with their version', async () => {
   const h = home(); codexSession(h, 'x', '/p', [
     { type: 'function_call', name: 'shell', call_id: '1', arguments: JSON.stringify({ command: ['bash', '-lc', 'make'], workdir: '/w' }) }, { type: 'function_call_output', call_id: '1', output: '{"exit_code":2}' }, { type: 'function_call', name: 'exec_command', call_id: '2', arguments: '{oops' }], '0.9.1');
-  const { codex } = await read(h); assert.deepEqual(codex.ops.map((o) => [o.command, o.cwd, o.ok, o.version]), [['make', '/w', false, '0.9.1']]); assert.equal(codex.stats.unparsed, 1);
+  const { codex } = await read(h); assert.deepEqual(codex.ops.map((o) => [o.command, o.cwd, o.ok, o.version]), [['make', path.resolve('/p', '/w'), false, '0.9.1']]); assert.equal(codex.stats.unparsed, 1);
+});
+
+test('codex: only calls in real code count, and a folder that cannot be read counts as unparsed', () => {
+  const read = (src) => { const { calls, unparsed } = parseCodeMode(src); return [calls.map((c) => c.command), unparsed]; };
+  assert.deepEqual(read('// tools.exec_command({cmd:"a"})\n/* tools.exec_command({cmd:"b"}) */ const s = \'tools.exec_command({cmd:"c"})\'; const r = /["\']/g;\nawait tools.exec_command({cmd:"pwd"})'), [['pwd'], 0]);
+  assert.deepEqual(read('text(`${(await tools.exec_command({cmd:"pwd"})).output} it\'s`); tools.exec_command({cmd:"ls"})'), [['pwd', 'ls'], 0]);
+  assert.deepEqual(read('tools.exec_command({cmd:"a", workdir: "/p/private" + "-repo"}); tools.exec_command({cmd:"b", workdir}); tools.exec_command({cmd:"c", workdir: dir})'), [[], 3]);
+  assert.deepEqual(read(String.raw`tools.exec_command({cmd:"\xZZ"}); tools.exec_command({cmd:"\u{110000}"}); tools.exec_command({cmd:"\u{61}\x62\u0063"})`), [['abc'], 2]);
+});
+
+test('codex: a session belongs to the folder it started in, and a missing output is not a success', async () => {
+  const h = home(); const f = codexSession(h, 'x', '/private', [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hello' }] }]);
+  const at = new Date().toISOString(); const add = (type, payload) => fs.appendFileSync(f, `${JSON.stringify({ timestamp: at, type, payload })}\n`);
+  add('turn_context', { cwd: '/public' }); add('response_item', { type: 'function_call', name: 'exec_command', call_id: '1', arguments: '{"cmd":"ls"}' }); add('response_item', { type: 'function_call_output', call_id: '1' });
+  const { codex } = await read(h); assert.deepEqual(codex.ops.map((o) => [o.project, o.cwd, o.ok]), [['/private', '/public', null]]);
+});
+
+test('one record in an unknown form, or a broken line in the middle, is reported and the rest is read', async () => {
+  const h = home(); agySession(h, 'c1', [{ type: 'PLANNER_RESPONSE', source: 'MODEL', tool_calls: [null] }, { type: 'USER_INPUT', source: 'USER_EXPLICIT', content: 'stop that' }]);
+  const f = claudeSession(h, 's1', '/p', ['one', 'two'], 123); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('\n', '\n{"type":"user","mess\n'));
+  const { antigravity, claude } = await read(h);
+  assert.deepEqual([antigravity.messages.length, antigravity.stats.badLines, antigravity.status], [1, 1, 'partly unreadable']);
+  assert.deepEqual([claude.messages.length, claude.stats.badLines, claude.status], [2, 1, 'partly unreadable']);
 });

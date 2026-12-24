@@ -27,8 +27,8 @@ test('the whole flow through the command line', () => {
   assert.equal(cli('draft', '--run', run, '--file', file('m.json', meta), '--source', file('bad.js', 'function check() { return process.env.X; }')).rejections, 1);
   assert.equal(cli('draft', '--run', run, '--file', file('m.json', meta), '--source', file('c.js', source)).scan, 'passed');
   assert.match(raw('install', '--check', 'zsh-glob', '--client', 'claude', '--level', 'user').stderr, /"draft"/);
-  assert.match(fs.readFileSync(cli('material', '--check', 'zsh-glob', '--stage', 'safety').file, 'utf8'), /function check/);
-  const ok = file('v.json', '```json\n{ "pass": true, "reasons": ["ok"] }\n```\n');
+  const material = fs.readFileSync(cli('material', '--check', 'zsh-glob', '--stage', 'safety').file, 'utf8'); assert.match(material, /function check/);
+  const ok = file('v.json', `\`\`\`json\n{ "version": "${/# Version\n\n([0-9a-f]{12})\n/.exec(material)[1]}", "pass": true, "reasons": ["ok"], "judged": null }\n\`\`\`\n`);
   assert.equal(cli('review', '--check', 'zsh-glob', '--stage', 'safety', '--session', 'r', '--file', ok).stage, 'safe');
   assert.equal(cli('replay', '--check', 'zsh-glob').correct, 2);
   cli('material', '--check', 'zsh-glob', '--stage', 'effect');

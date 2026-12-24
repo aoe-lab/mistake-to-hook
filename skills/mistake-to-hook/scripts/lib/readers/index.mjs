@@ -31,10 +31,9 @@ async function readClient(name, { since, home, env }) {
   if (failed.length) return done(c.ops.length || c.messages.length ? 'partly unreadable' : 'unreadable', `${failed.length} file(s): ${failed[0]}`);
   if (!c.stats.files) return done('no data');
   if (!c.known) return done('unknown format', `${c.stats.files} file(s) held no record this version understands`);
-  // The last line of a session in use may be half written, so one bad line per file is normal.
-  const { files, badLines, unparsed } = c.stats;
+  const { badLines, unparsed } = c.stats;
   const { withoutProject, withoutResult } = c.stats; const reasons = [];
-  if (badLines > files || unparsed) reasons.push(`${badLines} line(s) and ${unparsed} command(s) could not be read`);
+  if (badLines || unparsed) reasons.push(`${badLines} line(s) and ${unparsed} command(s) could not be read`);
   // An operation that was cut off has no result, so a few are normal. Without results, failures cannot be found.
   if (withoutResult > 2 && withoutResult > c.ops.length / 5) reasons.push(`${withoutResult} of ${c.ops.length} operation(s) have no readable result, so their errors are not counted`);
   if (withoutProject) reasons.push(`the project of ${withoutProject} session(s) is unknown`);

@@ -15,11 +15,12 @@ function historyFiles(op, used) {
 
 /** File answers from the list an example declares. */
 function exampleFiles(list) {
-  const segments = (p, cwd) => path.posix.resolve(cwd || '/', p).split('/').filter(Boolean);
+  const drive = /^(?:[A-Za-z]:|[\\/]{2})/;
+  const segments = (p, cwd) => (drive.test(cwd) || drive.test(p) ? path.win32.resolve(cwd || '/', p).toLowerCase().split('\\') : path.posix.resolve(cwd || '/', p).split('/')).filter(Boolean);
   const all = (cwd) => list.map((f) => segments(f, cwd));
   return {
     exists: (p, cwd) => { const s = segments(p, cwd); return all(cwd).some((f) => s.every((x, i) => f[i] === x)); },
-    glob: (p, cwd) => { if (!supportedGlob(p)) return null; const s = segments(p, cwd).map(segmentToRegExp); return [...new Set(all(cwd).filter((f) => f.length >= s.length && s.every((re, i) => re.test(f[i]) && (f[i][0] !== '.' || segments(p, cwd)[i][0] === '.'))).map((f) => `/${f.slice(0, s.length).join('/')}`))]; },
+    glob: (p, cwd) => { if (!supportedGlob(p)) return null; const s = segments(p, cwd).map(segmentToRegExp); return [...new Set(all(cwd).filter((f) => f.length >= s.length && s.every((re, i) => re.test(f[i]) && (f[i][0] !== '.' || segments(p, cwd)[i][0] === '.'))).map((f) => `${drive.test(f[0]) ? '' : '/'}${f.slice(0, s.length).join('/')}`))]; },
   };
 }
 

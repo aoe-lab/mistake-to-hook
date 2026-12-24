@@ -67,14 +67,15 @@ function locate(list, dir) {
 }
 const slashes = (v) => String(v ?? '').replace(/\\+/g, '/');
 function mentionsOurs(h, dir) {
-  const text = [h?.command, ...(Array.isArray(h?.args) ? h.args : [])].map(slashes).join(' ');
+  const text = [h?.command, h?.commandWindows, ...(Array.isArray(h?.args) ? h.args : [])].map(slashes).join(' ');
   return text.includes('.mistake-to-hook/runtime/hook.mjs') || text.includes(`${slashes(dir)}/runtime/hook.mjs`);
 }
 /** Whether the handler has exactly the form entryFor() writes. The Node.js path may be another one. */
 function isOurs(h, dir) {
   if (!mentionsOurs(h, dir)) return false;
   if (Array.isArray(h.args)) return /(?:^|\/)node[\w.-]*$/i.test(slashes(h.command)) && h.args.length === 2 && slashes(h.args[0]).endsWith('/runtime/hook.mjs') && h.args[1] === 'claude';
-  return /^(?:node|"[^"]*\/node[\w.-]*") (?:"[^"]+\/runtime\/hook\.mjs"|\.mistake-to-hook\/runtime\/hook\.mjs) (?:codex|antigravity)$/i.test(slashes(h.command));
+  const form = /^(?:node|"[^"]*\/node[\w.-]*") (?:"[^"]+\/runtime\/hook\.mjs"|\.mistake-to-hook\/runtime\/hook\.mjs) (?:codex|antigravity)$/i;
+  return form.test(slashes(h.command)) && (h.commandWindows === undefined || form.test(slashes(h.commandWindows)));
 }
 
 /** Adds our entry last, or updates it in place. Returns whether anything changed. */
@@ -97,9 +98,13 @@ export function addEntry(client, before, entry, dir, file) {
   if (client === 'pi') { if (before !== null && !before.startsWith(PI_MARK)) throw new Error(`${file} exists and was not created by Mistake to Hook`); return { text: entry, created: [] }; }
   const data = before === null ? {} : parse(before, file);
   if (client === 'antigravity') {
-    const own = isObject(data[NAME]) ? data[NAME] : (data[NAME] = {});
-    if (!Array.isArray(own.PreToolUse)) own.PreToolUse = [];
-    return { text: upsert(own.PreToolUse, entry, dir) ? print(data, before) : before, created: [] };
+    const created = [];
+    if (data[NAME] === undefined) { data[NAME] = {}; created.push(NAME); }
+    const own = data[NAME];
+    if (!isObject(own)) throw new Error(`"${NAME}" in ${file} is not an object, so nothing was changed`);
+    if (own.PreToolUse === undefined) { own.PreToolUse = []; created.push('PreToolUse'); }
+    if (!Array.isArray(own.PreToolUse)) throw new Error(`"PreToolUse" in ${file} is not a list, so nothing was changed`);
+    return { text: upsert(own.PreToolUse, entry, dir) ? print(data, before) : before, created };
   }
   const created = [];
   if (data.hooks === undefined) { data.hooks = {}; created.push('hooks'); }
@@ -109,16 +114,16 @@ export function addEntry(client, before, entry, dir, file) {
   return { text: upsert(data.hooks.PreToolUse, entry, dir) ? print(data, before) : before, created };
 }
 
-/** Text without the entry; null means the file should be deleted. `created` lists what the installation added around it. */
-export function removeEntry(client, before, dir, file, created = ['file', 'hooks', 'PreToolUse']) {
+/** Text without the entry; null means the file should be deleted. `created` lists what the installation added around it; without a record, everything around it stays. */
+export function removeEntry(client, before, dir, file, created = []) {
   if (before === null) return { text: null, found: false, shifted: false };
   if (client === 'pi') return before.startsWith(PI_MARK) ? { text: null, found: true, shifted: false } : { text: before, found: false, shifted: false };
   const data = parse(before, file); let found = false; let shifted = false;
   if (client === 'antigravity') {
     const own = data[NAME]; const list = own?.PreToolUse;
     found = Array.isArray(list) && takeOut(list, dir) !== null;
-    if (found && !list.length) delete own.PreToolUse;
-    if (found && !Object.keys(own).some((k) => k !== 'enabled')) delete data[NAME];
+    if (found && !list.length && created.includes('PreToolUse')) delete own.PreToolUse;
+    if (found && created.includes(NAME) && !Object.keys(own).some((k) => k !== 'enabled')) delete data[NAME];
   } else {
     const list = data.hooks?.PreToolUse;
     if (Array.isArray(list)) {

@@ -14,6 +14,7 @@ export const fixture = (name) => fs.readFileSync(path.join(ROOT, 'tests/fixtures
 const temps = [];
 process.on('exit', () => { for (const d of temps) fs.rmSync(d, { recursive: true, force: true }); });
 export const tempDir = () => { const d = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'm2h-')); temps.push(d); return d; };
+process.env.MISTAKE_TO_HOOK_HOME = tempDir(); // no test may write to the real folder, also when it runs alone
 
 export const GLOB = { id: 'zsh-glob', title: 'Unmatched wildcard', mode: 'deny', kind: 'syntax', words: [], source: fixture('checks/zsh-glob.js') };
 export const MERGE = { id: 'pr-merge', title: 'Merge without approval', mode: 'ask', kind: 'unauthorized', words: ['merge', '合并'], source: fixture('checks/pr-merge.js') };

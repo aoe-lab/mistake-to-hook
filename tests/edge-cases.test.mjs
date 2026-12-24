@@ -7,7 +7,7 @@ import { applyInstall, applyUninstall, list, planInstall, planUninstall, setEnab
 import { reviewMaterial } from '../skills/mistake-to-hook/scripts/lib/material.mjs';
 import { readAll } from '../skills/mistake-to-hook/scripts/lib/readers/index.mjs';
 import { replay } from '../skills/mistake-to-hook/scripts/lib/replay.mjs';
-import { load, markScanned, recordVerdict, saveDraft, setStage } from '../skills/mistake-to-hook/scripts/lib/review-state.mjs';
+import { contentHash, load, markScanned, recordVerdict, saveDraft, setStage, versionCode } from '../skills/mistake-to-hook/scripts/lib/review-state.mjs';
 import { createRun, leftOut, saveConsent, scoped } from '../skills/mistake-to-hook/scripts/lib/run.mjs';
 import { scanCheck } from '../skills/mistake-to-hook/scripts/lib/scan.mjs';
 import { inHome } from '../skills/mistake-to-hook/scripts/lib/store.mjs';
@@ -37,7 +37,7 @@ test('lexer: brackets, here-documents, qualifiers, redirects', () => {
 });
 
 test('lexer: a folder is unknown when it depends on whether or where cd ran', () => {
-  for (const [command, expected] of [['cd sub & ls', ''], ['cd sub | cat; ls', ''], ['test -d a && cd a; ls', null], ['test -d a && cd a && ls', 'a'], ['if true; then cd a; fi; ls', null], ['cd a > /dev/null; ls', 'a'], ['cd a && make & ls', null], ['test -d a ||\ncd a\nls', null], ['make &&\n  cd a\nls', null], ['(true)\ncd a\nls', 'a'], ['(cd b && make)\ncd a && ls', 'a']]) assert.equal(parseShell(command).commands.at(-1).folder, expected, command);
+  for (const [command, expected] of [['cd sub & ls', ''], ['cd sub | cat; ls', ''], ['test -d a && cd a; ls', null], ['test -d a && cd a && ls', 'a'], ['if true; then cd a; fi; ls', null], ['cd a > /dev/null; ls', 'a'], ['cd a && make & ls', null], ['test -d a ||\ncd a\nls', null], ['make &&\n  cd a\nls', null], ['(true)\ncd a\nls', 'a'], ['(cd b && make)\ncd a && ls', 'a'], ['cd a || ls', ''], ['cd a || exit 1; ls', 'a'], ['cd a || make; ls', null], ['cd a || (make); ls', null], ['cd a && make || ls', null]]) assert.equal(parseShell(command).commands.at(-1).folder, expected, command);
 });
 
 test('a pattern is matched literally in a folder whose name holds brackets', { skip: windows }, () => {
@@ -52,8 +52,8 @@ test('code cannot hide behind characters that end a line without showing it', ()
 });
 
 test('more secret formats are masked', () => {
-  for (const [text, secret] of [['{\\"password\\": \\"hunter2\\"}', 'hunter2'], ['DB_PASS=hunter2 make', 'hunter2'], ['tool --password   hunter2', 'hunter2'], ['tool --db-password hunter2', 'hunter2'], ['-H "Authorization: Custom id=1, sig=hunter2"', 'hunter2'], ['https://user:p@hunter2@host/x', 'hunter2'], ['https://hunter2token@host/x', 'hunter2'], ['curl -u me:hunter2 https://x.dev', 'hunter2'], ["curl -u 'me:my hunter2' u", 'hunter2'], ['-H \'Authorization: Digest username="me", response="hunter2"\'', 'hunter2'], ['kubectl create secret x --from-literal=password=hunter2', 'hunter2'], ['//r.dev/:_authToken=hunter2', 'hunter2'], ['{"Authorization": "Basic hunter2"}', 'hunter2'], ['> Authorization: Digest a=1, r=hunter2', 'hunter2'], ['sshpass -p hunter2 ssh h', 'hunter2'], ['mysql -u root -phunter2 db', 'hunter2'], ['-----BEGIN PGP PRIVATE KEY BLOCK-----\nhunter2', 'hunter2'], ['token := "hunter2"', 'hunter2'], ['"password" => "hunter2"', 'hunter2'], ['api_key == "hunter2"', 'hunter2'], ['Authorization: `Bearer hunter2`', 'hunter2'], ['authorization = "Token hunter2 x"', 'hunter2'], ['curl -su me:hunter2 https://x.dev', 'hunter2'], ['curl -s \\\n  -u me:hunter2 \\\n  https://x.dev', 'hunter2'], ['curl "https://x.dev?a=1&b=2" -u me:hunter2', 'hunter2'], ["curl -u me:'hunter2 x' u", 'hunter2'], ['curl --proxy-user me:hunter2 u', 'hunter2'], ['DB_PASSWORD=abc,hunter2 psql', 'hunter2'], ['DB_PASSWORD=a\\$hunter2 psql', 'hunter2'], ["curl -u 'admin':'hunter2' u", 'hunter2'], ['curl -u "$U":hunter2 u', 'hunter2'], ['curl -u admin:abc"hunter2" u', 'hunter2'], ['curl -sOu admin:hunter2 u', 'hunter2'], ["DB_PASSWORD=abc'hunter2' make", 'hunter2'], ['h.Set("Authorization", "Bearer hunter2")', 'hunter2']]) assert.ok(!redact(text).includes(secret), text);
-  for (const text of ['git log --oneline', 'the token count is 12', 'https://x.dev/a?b=c', 'docker run -p 80:80 x', 'docker run -u 1000:1000 img', 'find /var/lib/mysql -name x -print', 'docker run --name mysql -p3306:3306 x', 'tests_passed: 12', 'curl -s -o out.txt https://x.dev', 'curl https://x.dev | sort -u names']) assert.equal(redact(text), text);
+  for (const [text, secret] of [['{\\"password\\": \\"hunter2\\"}', 'hunter2'], ['DB_PASS=hunter2 make', 'hunter2'], ['tool --password   hunter2', 'hunter2'], ['tool --db-password hunter2', 'hunter2'], ['-H "Authorization: Custom id=1, sig=hunter2"', 'hunter2'], ['https://user:p@hunter2@host/x', 'hunter2'], ['https://hunter2token@host/x', 'hunter2'], ['curl -u me:hunter2 https://x.dev', 'hunter2'], ["curl -u 'me:my hunter2' u", 'hunter2'], ['-H \'Authorization: Digest username="me", response="hunter2"\'', 'hunter2'], ['kubectl create secret x --from-literal=password=hunter2', 'hunter2'], ['//r.dev/:_authToken=hunter2', 'hunter2'], ['{"Authorization": "Basic hunter2"}', 'hunter2'], ['> Authorization: Digest a=1, r=hunter2', 'hunter2'], ['sshpass -p hunter2 ssh h', 'hunter2'], ['mysql -u root -phunter2 db', 'hunter2'], ['-----BEGIN PGP PRIVATE KEY BLOCK-----\nhunter2', 'hunter2'], ['token := "hunter2"', 'hunter2'], ['"password" => "hunter2"', 'hunter2'], ['api_key == "hunter2"', 'hunter2'], ['Authorization: `Bearer hunter2`', 'hunter2'], ['authorization = "Token hunter2 x"', 'hunter2'], ['curl -su me:hunter2 https://x.dev', 'hunter2'], ['curl -s \\\n  -u me:hunter2 \\\n  https://x.dev', 'hunter2'], ['curl "https://x.dev?a=1&b=2" -u me:hunter2', 'hunter2'], ["curl -u me:'hunter2 x' u", 'hunter2'], ['curl --proxy-user me:hunter2 u', 'hunter2'], ['DB_PASSWORD=abc,hunter2 psql', 'hunter2'], ['DB_PASSWORD=a\\$hunter2 psql', 'hunter2'], ["curl -u 'admin':'hunter2' u", 'hunter2'], ['curl -u "$U":hunter2 u', 'hunter2'], ['curl -u admin:abc"hunter2" u', 'hunter2'], ['curl -sOu admin:hunter2 u', 'hunter2'], ["DB_PASSWORD=abc'hunter2' make", 'hunter2'], ['h.Set("Authorization", "Bearer hunter2")', 'hunter2'], ['DB_PASSWORD=prefix"alpha hunter2" make', 'hunter2'], ['curl -u me:abc"x hunter2" u', 'hunter2'], ['API_TOKENS=hunter2', 'hunter2']]) assert.ok(!redact(text).includes(secret), text);
+  for (const text of ['git log --oneline', 'the token count is 12', 'https://x.dev/a?b=c', 'docker run -p 80:80 x', 'docker run -u 1000:1000 img', 'find /var/lib/mysql -name x -print', 'docker run --name mysql -p3306:3306 x', 'tests_passed: 12', 'curl -s -o out.txt https://x.dev', 'curl https://x.dev | sort -u names', 'max_tokens: 4096', '"max_tokens": 4096,', 'tokenizer = makeTokenizer()', 'token_count=12']) assert.equal(redact(text), text);
   assert.match(redact('{"password": "a,b","user": "me"}'), /"user": "me"/); assert.match(redact('bash -c "DB_PASSWORD=x make" && echo "hi"'), /make" && echo "hi"$/);
   for (const c of ['bash -c "curl -u a:b" && echo "hi"', 'bash -c "DB_PASSWORD=x" && echo "hi"', '{"a":"token=abc","b":"hi"}']) assert.match(redact(c), /"hi"\}?$/, c);
   assert.match(redact('curl -H Authorization:$T https://a.com && gh pr merge 5'), /&& gh pr merge 5$/);
@@ -61,8 +61,8 @@ test('more secret formats are masked', () => {
 });
 
 test('large input with non-ASCII text reaches the checks intact', () => {
-  const dir = installed([{ ...GLOB, source: "function check(op) { return op.command.includes('\\ufffd') ? 'garbled' : null; }" }]);
-  assert.equal(runHook(dir, 'claude', hookInput('claude', `echo a${'中文'.repeat(60000)}`, tempDir())).json, null);
+  const dir = installed([{ ...GLOB, source: "function check(op) { return op.command === 'echo a' + '中文'.repeat(60000) ? 'complete' : 'garbled'; }" }]);
+  assert.match(runHook(dir, 'claude', hookInput('claude', `echo a${'中文'.repeat(60000)}`, tempDir())).json.hookSpecificOutput.permissionDecisionReason, /complete/);
 });
 
 test('an error with a slow message stays inside the time limit', () => {
@@ -81,6 +81,8 @@ test('a verdict counts only for the version the reviewer was given', async () =>
   const run = await oneError(); const a = draft(); saveDraft(a, run); markScanned(a.id); reviewMaterial(a.id, 'safety');
   saveDraft(draft({ source: `${GLOB.source}\n` }), run); markScanned(a.id);
   assert.throws(() => recordVerdict(a.id, 'safety', PASS, 'r1'), /has not seen this version/);
+  const old = versionCode(contentHash(a.source, load(a.id).meta)); reviewMaterial(a.id, 'safety');
+  assert.throws(() => recordVerdict(a.id, 'safety', { ...PASS, version: old }, 'r1'), /version code/); assert.equal(load(a.id).state.stage, 'draft'); assert.equal(load(a.id).state.rejections, 0);
 });
 
 test('a draft changed while it is replayed does not move on', async () => {
@@ -166,7 +168,7 @@ test('a project uninstall never deletes outside the project', { skip: windows },
   const { install } = await setup(); const p = tempDir(); const at = { level: 'project', project: p }; install(['claude'], at);
   const other = tempDir(); fs.writeFileSync(path.join(other, 'zsh-glob.js'), 'keep'); const checks = path.join(p, '.mistake-to-hook/checks'); fs.rmSync(checks, { recursive: true }); fs.symlinkSync(other, checks);
   assert.throws(() => planUninstall(at), /outside the project/); assert.ok(fs.existsSync(path.join(other, 'zsh-glob.js')));
-  const registry = path.join(p, '.mistake-to-hook/registry.json'); fs.writeFileSync(registry, fs.readFileSync(registry, 'utf8').replaceAll('zsh-glob', '../../x')); assert.throws(() => planUninstall(at), /invalid check/);
+  fs.rmSync(checks); const registry = path.join(p, '.mistake-to-hook/registry.json'); fs.writeFileSync(registry, fs.readFileSync(registry, 'utf8').replaceAll('zsh-glob', '../../x')); assert.throws(() => planUninstall(at), /invalid check/);
 });
 
 test('checks that came with a repository are shown before they start running', async () => {

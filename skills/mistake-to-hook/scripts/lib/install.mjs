@@ -1,6 +1,7 @@
 // Installs, lists, disables and removes checks. Every change is planned first and applied after the user agrees.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CAN_ASK, CAN_NOTE, CLIENTS } from '../runtime/adapters.mjs';
@@ -30,7 +31,8 @@ function realLocation(file) {
   let base = file; const rest = [];
   while (!fs.existsSync(base)) {
     if (isLink(base)) throw new Error(`${base} is a link to something that does not exist`);
-    rest.unshift(path.basename(base)); base = path.dirname(base);
+    const up = path.dirname(base); if (up === base) throw new Error(`${file} is on a drive or share that is not available`);
+    rest.unshift(path.basename(base)); base = up;
   }
   return path.join(fs.realpathSync(base), ...rest);
 }
@@ -42,7 +44,7 @@ function place(level, project) {
   const root = path.resolve(project);
   let git = root; while (!fs.existsSync(path.join(git, '.git')) && path.dirname(git) !== git) git = path.dirname(git);
   if (git !== root && fs.existsSync(path.join(git, '.git'))) throw new Error(`install at the repository root instead: ${git}`);
-  if (fs.realpathSync(root) === path.dirname(realLocation(inHome()))) throw new Error('this folder is your home folder; use the user level');
+  if (fs.realpathSync(root) === realLocation(os.homedir()) || realLocation(path.join(root, '.mistake-to-hook')) === realLocation(inHome())) throw new Error('this folder is your home folder; use the user level');
   return { level, project: root, dir: path.join(root, '.mistake-to-hook') };
 }
 
@@ -59,6 +61,9 @@ const ATTRIBUTES = '* -text\n';
 function contained(at, scripts) {
   if (at.level === 'project') for (const f of ['registry.json', '.gitattributes', 'checks/x.js', 'runtime/hook.mjs', ...scripts.map((s) => `checks/${s}`), ...runtimeFiles().map((r) => `runtime/${r}`)]) inside(at.project, path.join(at.dir, f));
 }
+
+/** Reads the registry only after making sure that it is not a link out of the project. */
+function registryOf(at) { contained(at, []); return loadRegistry(at.dir); }
 
 function target(client, at) {
   const file = configFile(client, at.level, at.project);
@@ -110,7 +115,7 @@ export function planInstall({ ids, clients, level, project }) {
   const at = place(level, project);
   if (!ids?.length || !clients?.length) throw new Error('choose at least one check and one client');
   for (const c of clients) if (!CLIENTS.includes(c)) throw new Error(`unknown client "${c}"`);
-  const registry = loadRegistry(at.dir);
+  const registry = registryOf(at);
   contained(at, registry.checks.map(scriptFile));
   const warnings = [];
   const checks = ids.map((id) => {
@@ -168,8 +173,8 @@ const putRegistry = (plan, registry) => put(plan, path.join(plan.dir, 'registry.
 
 export function applyInstall(planId) {
   const plan = takePlan(planId, 'install');
+  const before = registryOf(plan);
   unchanged(plan);
-  const before = loadRegistry(plan.dir);
   const versions = plan.checks.map((c) => {
     if (c.from === 'draft') requireStage(c.id, ['ready', 'installed'], 'install');
     const v = versionOf(plan, before, c.id); if (v.hash !== c.hash || v.from !== c.from) throw new Error(`"${c.id}" changed after you saw the plan`);
@@ -233,7 +238,7 @@ function dropScripts(at, checks, ids = checks.map((c) => c.id)) {
 }
 
 export function planUninstall({ ids, level, project }) {
-  const at = place(level, project); const { checks } = loadRegistry(at.dir);
+  const at = place(level, project); const { checks } = registryOf(at);
   const chosen = ids?.length ? ids : checks.map((c) => c.id);
   for (const id of chosen) if (!checks.some((c) => c.id === id)) throw new Error(`"${id}" is not installed at this level`);
   contained(at, checks.map(scriptFile));
@@ -255,7 +260,7 @@ export function planUninstall({ ids, level, project }) {
 
 export function applyUninstall(planId) {
   const plan = takePlan(planId, 'uninstall');
-  contained(plan, loadRegistry(plan.dir).checks.map(scriptFile));
+  contained(plan, registryOf(plan).checks.map(scriptFile));
   unchanged(plan);
   const results = plan.targets.map((t) => takeEntry(t, plan));
   const failed = results.filter((r) => !r.ok).map((r) => r.client);
@@ -278,16 +283,17 @@ function removeFiles(plan) {
 }
 
 export function setEnabled({ id, enabled, level, project }) {
-  const at = place(level, project); const registry = loadRegistry(at.dir); const c = registry.checks.find((k) => k.id === id);
+  const at = place(level, project); const registry = registryOf(at); const c = registry.checks.find((k) => k.id === id);
   if (!c) throw new Error(`"${id}" is not installed at this level`);
-  if (at.level === 'project') inside(at.project, path.join(at.dir, 'registry.json'));
   c.enabled = enabled; putRegistry(at, registry);
   return { id, enabled };
 }
 
 /** Installed checks at one level, with everything that would stop them from working. */
 export function list({ level, project }) {
-  const at = place(level, project); const { checks } = loadRegistry(at.dir); const problems = [];
+  const at = place(level, project); const { checks } = registryOf(at); const problems = [];
+  contained(at, checks.map(scriptFile));
+  const config = (file) => read(at.level === 'project' ? inside(at.project, file) : file);
   const clients = CLIENTS.filter((c) => checks.some((k) => k.clients.includes(c)));
   for (const f of checks.length ? runtimeFiles() : []) {
     const text = read(path.join(at.dir, 'runtime', f));
@@ -295,9 +301,9 @@ export function list({ level, project }) {
   }
   for (const c of CLIENTS) {
     const file = configFile(c, at.level, at.project);
-    if (!clients.includes(c)) { try { if (hasEntry(c, read(file), at.dir, file)) problems.push(`${c}: ${file} still holds an entry although no check is installed; uninstall again to remove it`); } catch { /* not ours to report */ } continue; }
+    if (!clients.includes(c)) { try { if (hasEntry(c, config(file), at.dir, file)) problems.push(`${c}: ${file} still holds an entry although no check is installed; uninstall again to remove it`); } catch { /* not ours to report */ } continue; }
     try {
-      const text = read(file);
+      const text = config(file);
       if (text === null || !hasEntry(c, text, at.dir, file)) { problems.push(`${c}: its entry is missing from ${file}`); continue; }
       const command = registeredNode(c, text);
       if (command && path.isAbsolute(command) && !fs.existsSync(command)) problems.push(`${c}: Node.js is no longer at ${command}; install again to repair it`);

@@ -26,7 +26,8 @@ export const segmentToRegExp = (s) => new RegExp(`^${s.replace(/\[[^\]]*\]|[*?]|
 
 const HOME = () => process.env.HOME ?? process.env.USERPROFILE ?? '~';
 const expandHome = (p) => p.replace(/^~(?=[\\/]|$)/, HOME);
-export const supportedGlob = (pattern) => !/\*\*|[{}()~^#|]/.test(pattern.replace(/^~(?=[\\/]|$)/, ''));
+// Not supported: **, zsh operators, and the bracket forms []a], [!]a] and [[:digit:]].
+export const supportedGlob = (pattern) => !/\*\*|[{}()~^#|]|\[!?\]|\[[^\]]*\[[:.=]/.test(pattern.replace(/^~(?=[\\/]|$)/, ''));
 
 /** Lists files matching a pattern, or null when the pattern is not supported or too large to list. */
 export function globFiles(pattern, cwd) {
@@ -57,7 +58,8 @@ export function globFiles(pattern, cwd) {
 
 export const diskFiles = {
   exists: (p, cwd) => fs.existsSync(path.resolve(cwd || '.', expandHome(p))),
-  glob: (p, cwd) => globFiles(p, cwd),
+  // The folder comes from an earlier "cd". If it does not exist, that cd failed and the command runs somewhere else.
+  glob: (p, cwd, written, folder) => (folder && !diskFiles.exists(folder, cwd) ? null : globFiles(p, cwd)),
 };
 
 const SETUP = `(function (host) { 'use strict';
@@ -79,8 +81,8 @@ export function runCheck(source, op, { files = diskFiles, limitMs = CHECK_LIMIT_
     try {
       const [a, folder] = JSON.parse(arg);
       const full = folder && !/^(?:~|[\\/]|[A-Za-z]:[\\/])/.test(a) ? `${folder}/${a}` : a;
-      if (name !== 'shell' && process.platform === 'win32' && /^[\\/]{2}/.test(full)) return '{"value":null}'; // would contact another computer
-      const value = name === 'shell' ? parseShell(a) : files[name](full, input.cwd, a);
+      if (name !== 'shell' && process.platform === 'win32' && /^[\\/]{2}/.test(path.resolve(input.cwd || '.', expandHome(full)))) return '{"value":null}'; // would contact another computer
+      const value = name === 'shell' ? parseShell(a) : files[name](full, input.cwd, a, folder);
       if (value === undefined) { unknown = true; return '{"unknown":true}'; }
       return JSON.stringify({ value });
     } catch { return '{"value":null}'; }

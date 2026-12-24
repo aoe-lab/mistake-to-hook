@@ -18,6 +18,9 @@ const save = (id, state) => { writeJson(file(id, 'state.json'), state); return s
 /** Covers the script and everything the reviewer and the user agree to with it. */
 export const contentHash = (source, meta) => sha256(JSON.stringify([source, meta]));
 
+/** Short form of the hash. The reviewer copies it from the material, which proves which version the verdict is about. */
+export const versionCode = (hash) => hash.slice(0, 12);
+
 export function validateDraft(d) {
   const fail = (m) => { throw new Error(`invalid draft: ${m}`); };
   safeId(d.id);
@@ -71,7 +74,7 @@ export function reject(id, by, reasons) {
 
 export const STAGE_BEFORE = { safety: 'draft', effect: 'replayed' };
 
-/** Records a reviewer's verdict: { pass, reasons, judged?, missedReason?, notCovered? }. */
+/** Records a reviewer's verdict: { version, pass, reasons, judged?, missedReason?, notCovered? }. */
 export function recordVerdict(id, stage, verdict, session) {
   if (!STAGE_BEFORE[stage]) throw new Error('stage must be "safety" or "effect"');
   const { state, meta } = requireStage(id, [STAGE_BEFORE[stage]], `record the ${stage} review of`);
@@ -82,18 +85,20 @@ export function recordVerdict(id, stage, verdict, session) {
     save(id, { ...state, stage: 'draft', session: null, verdicts: {} });
     throw new Error('the effect review must continue the safety review session; the check went back to the safety review');
   }
-  const wellFormed = verdict && typeof verdict.pass === 'boolean' && Array.isArray(verdict.reasons) && verdict.reasons.length > 0 && verdict.reasons.every((r) => typeof r === 'string');
+  const wellFormed = verdict && typeof verdict.pass === 'boolean' && Array.isArray(verdict.reasons) && verdict.reasons.length > 0 && verdict.reasons.every((r) => typeof r === 'string')
+    && (verdict.judged === undefined || verdict.judged === null || (typeof verdict.judged === 'object' && !Array.isArray(verdict.judged)));
   const uncovered = stage === 'effect' && verdict?.pass === true && meta.kind === 'unauthorized' && !Array.isArray(verdict.notCovered);
-  if (uncovered) return reject(id, stage, ['the verdict does not list the forms that are not covered (notCovered)']);
   if (!wellFormed) return reject(id, stage, ['the verdict was not in the required format']);
+  if (verdict.version !== versionCode(state.hash)) throw new Error(`the verdict does not carry the version code of the current ${stage} material of "${id}", so nothing was recorded; send the reviewer the current file again`);
+  if (uncovered) return reject(id, stage, ['the verdict does not list the forms that are not covered (notCovered)']);
   if (!verdict.pass) { save(id, { ...state, session }); return reject(id, stage, verdict.reasons); }
   if (stage === 'effect') {
     const r = readJson(file(id, 'replay.json'));
     if (r.hash !== state.hash) throw new Error(`replay "${id}" again: its content changed`);
-    if (tally(id, verdict.judged, r).false && !verdict.falseReason) return reject(id, stage, ['normal operations were stopped and the verdict does not say why that is acceptable (falseReason)']);
+    if (tally(id, verdict.judged ?? {}, r).false && !verdict.falseReason) return reject(id, stage, ['normal operations were stopped and the verdict does not say why that is acceptable (falseReason)']);
     if (r.missed.length && !verdict.missedReason) return reject(id, stage, [`${r.missed.length} known occurrence(s) were missed and the verdict gives no reason`]);
   }
-  return save(id, { ...state, session, stage: stage === 'safety' ? 'safe' : 'ready', verdicts: { ...state.verdicts, [stage]: verdict }, ...(stage === 'effect' ? { tally: tally(id, verdict.judged) } : {}) });
+  return save(id, { ...state, session, stage: stage === 'safety' ? 'safe' : 'ready', verdicts: { ...state.verdicts, [stage]: verdict }, ...(stage === 'effect' ? { tally: tally(id, verdict.judged ?? {}) } : {}) });
 }
 
 /** Refuses to continue when the draft is no longer the version the caller worked with. */

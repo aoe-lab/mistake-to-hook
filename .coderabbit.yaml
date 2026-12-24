@@ -31,7 +31,8 @@ reviews:
       instructions: |
         - install.mjs and configs.mjs edit the user's own client settings. Report any path that loses or
           changes entries this tool did not create, leaves a half-written file, or cannot be undone.
-        - Nothing may be written before the user has confirmed the plan.
+        - Before the user has confirmed the plan, nothing may be written to client settings, checks, the runtime
+          or the registry. The plan itself is saved in the tool's own folder; that is intended.
         - Session files can be large, truncated or in an unknown format. Report anything that crashes or
           silently drops data on such files.
         - Paths must work on macOS, Linux and Windows.

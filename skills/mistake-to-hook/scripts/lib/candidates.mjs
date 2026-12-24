@@ -64,7 +64,9 @@ export function buildBatches(records, ignored = []) {
   const groups = errorGroups(records.ops); const history = historyOf(records.ops);
   const errors = groups.map((g) => [`- ${g.ops.length} times in ${g.sessions.size} sessions${skip.has(g.key) ? ` | IGNORED by the user as "${skip.get(g.key)}"` : ''} | key: ${g.key}`, `  operations: ${g.ops.slice(0, 200).map((o) => o.ref).join(' ')}`, ...seen(history, g.ops).map((s) => `  ${seenLine(s)}`), ...g.ops.slice(0, 3).map((o) => `  e.g. [${o.ref}] ${o.client} ${o.shell} | ${line(o, 300)}\n    => ${cut(o.output, 300)}`)].join('\n'));
   const talk = conversationParts(records).map((p) => ({ ...p, kind: 'talk' })); const first = []; const rare = []; let size = 0;
-  for (const text of errors) { size += text.length + SEPARATOR; (size <= BATCH_LIMIT * ERRORS_FIRST || !talk.length ? first : rare).push({ text, messages: 0, kind: 'error' }); }
+  // The first batch is often the only one that is read, so it always holds a conversation too.
+  const room = talk.length ? Math.min(BATCH_LIMIT * ERRORS_FIRST, BATCH_LIMIT - HEADINGS - SEPARATOR - talk[0].text.length) : Infinity;
+  for (const text of errors) { size += text.length + SEPARATOR; (size <= room ? first : rare).push({ text, messages: 0, kind: 'error' }); }
   const batches = []; let current = null; const blocks = [...first, ...talk];
   while (blocks.length) {
     const b = blocks.shift();

@@ -28,8 +28,8 @@ function parse(src, start, startFolder, inside) {
   let words = [];
   let redirects = [];
   let redirecting = false; // the next word is the target of a redirect
-  // Where the shell is. A "chain" is a list of commands joined by && and ||.
-  let at = { folder: startFolder, chainFolder: startFolder, others: false, moved: false, uncertain: false, blocks: 0, before: '' };
+  // Where the shell is. A "chain" is a list of commands joined by && and ||. `orElse` is the folder if the cd before "||" worked.
+  let at = { folder: startFolder, chainFolder: startFolder, others: false, moved: false, uncertain: false, blocks: 0, before: '', orElse: undefined };
 
   const ensure = () => (word ??= { value: '', glob: false, dynamic: false, quoted: false, bracket: -1, quotedWild: false });
   const quote = (text) => { const w = ensure(); w.quoted = true; if (WILD.test(text)) w.quotedWild = true; w.value += text; };
@@ -52,17 +52,24 @@ function parse(src, start, startFolder, inside) {
   };
   const endCommand = (operator) => {
     endWord();
+    const ends = [';', '\n', '&', ';;', ''].includes(operator);
     while (words.length && !words[0].quoted && KEYWORDS.has(words[0].value)) { if (BLOCK_START.has(words[0].value)) at.blocks++; words.shift(); }
     if (words.length) {
       commands.push({ words, redirects, folder: at.folder });
       if (BLOCK_START.has(words[0].value)) at.blocks++;
       if (BLOCK_END.has(words[0].value)) at.blocks = Math.max(0, at.blocks - 1);
+      const start = at.folder; const failed = at.orElse !== undefined;
       move(operator);
+      if (failed) { // runs only if the cd did not work, so what follows can be in either folder, unless this leaves the shell
+        const leaves = ends && at.before === '||' && ['exit', 'return'].includes(words[0].value);
+        at.folder = leaves ? at.orElse : null;
+        if (leaves) { at.orElse = undefined; at.uncertain = false; }
+      } else if (operator === '||' && at.moved) { at.orElse = at.folder; at.folder = words[0].value === 'cd' ? start : null; }
     }
     if ([';', '\n', '&', ';;'].includes(operator)) {
       // "cd a &" runs in a subshell. In "cd a && x &", bash and zsh disagree about cd.
-      if (operator === '&') at.folder = at.moved && at.before ? null : at.chainFolder; else if (at.uncertain) at.folder = null;
-      Object.assign(at, { chainFolder: at.folder, others: false, moved: false, uncertain: false });
+      if (operator === '&') at.folder = at.moved && at.before ? null : at.chainFolder; else if (at.uncertain || at.orElse !== undefined) at.folder = null;
+      Object.assign(at, { chainFolder: at.folder, others: false, moved: false, uncertain: false, orElse: undefined });
       operator = '';
     }
     at.before = operator;
@@ -139,9 +146,9 @@ function parse(src, start, startFolder, inside) {
     if (op === '\n' && !word && !words.length && at.before) { i++; skipHeredocs(); continue; } // the list goes on in the next line
     if (op) {
       endCommand(op); i += op.length;
-      if (op === '(') { subshells.push(at); at = { ...at, chainFolder: at.folder, others: false, moved: false, uncertain: false, blocks: 0, before: '' }; }
+      if (op === '(') { subshells.push(at); at = { ...at, chainFolder: at.folder, others: false, moved: false, uncertain: false, blocks: 0, before: '', orElse: undefined }; }
       if (op === ')') {
-        if (subshells.length) { at = subshells.pop(); at.others = true; at.before = ''; } else if (inside) return { commands, end: i };
+        if (subshells.length) { at = subshells.pop(); at.others = true; at.before = ''; if (at.orElse !== undefined) at.folder = null; } else if (inside) return { commands, end: i };
       }
       if (op === '\n') skipHeredocs();
       continue;

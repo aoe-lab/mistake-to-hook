@@ -172,12 +172,13 @@ test('a project keeps the line endings of its scripts, and leaves no folder behi
 
 test('the entries cover every tool a check can judge, and project entries run', () => {
   for (const client of ['claude', 'codex', 'antigravity']) { const { matcher } = entryFor(client, 'user', '/x'); for (const t of TOOLS[client]) { assert.match(t, new RegExp(`^(?:${matcher})$`)); assert.ok(fromTool(client, t, { command: 'x', CommandLine: 'x' }), t); } }
-  const p = tempDir(); spawnSync('git', ['init', '-q', p]); again({ clients: ['claude', 'codex', 'antigravity', 'pi'] }); install(['claude', 'codex', 'antigravity', 'pi'], { level: 'project', project: p }); const sub = path.join(p, 'sub'); fs.mkdirSync(sub);
+  const p = tempDir(); spawnSync('git', ['init', '-q', p]); const op = (command) => ({ client: 'claude', type: 'shell', command });
+  again({ clients: ['claude', 'codex', 'antigravity', 'pi'], errorPattern: null, source: "function check(op) { return op.command.includes('nothing-here') ? 'found' : null; }", examples: [{ expect: 'hit', op: op('ls nothing-here*') }, { expect: 'pass', op: op('ls') }] }); install(['claude', 'codex', 'antigravity', 'pi'], { level: 'project', project: p }); const sub = path.join(p, 'sub'); fs.mkdirSync(sub);
   const run1 = (client, command, args, cwd, shell) => { const r = spawnSync(command, args, { input: JSON.stringify(hookInput(client, 'ls nothing-here*', p)), encoding: 'utf8', cwd, shell, env: { ...process.env, SHELL: '/bin/zsh', PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH}` } }); assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout || '{}'); };
   const hook = (client) => { const d = json(configFile(client, 'project', p)); return (client === 'antigravity' ? d['mistake-to-hook'] : d.hooks).PreToolUse[0].hooks[0]; };
   const c = hook('claude'); assert.equal(run1('claude', c.command, c.args.map((a) => a.replace('${CLAUDE_PROJECT_DIR}', p)), sub).hookSpecificOutput.permissionDecision, 'deny');
   const x = hook('codex'); assert.equal(run1('codex', windows ? x.commandWindows : x.command, [], windows ? p : sub, true).hookSpecificOutput.permissionDecision, 'deny');
-  assert.ok(['deny', 'allow'].includes(run1('antigravity', hook('antigravity').command, [], p, true).decision));
+  assert.equal(run1('antigravity', hook('antigravity').command, [], p, true).decision, 'deny');
 });
 
 test('the pi file of a project loads, and a file the user wrote is left alone', async () => {
@@ -201,4 +202,20 @@ test('an entry is ours whatever the Node.js program is called', () => {
 test('an installation of the previous version is upgraded and removed completely', () => {
   install(['claude']); const r = json(inHome('registry.json')); const [c] = r.checks; fs.renameSync(inHome('checks', c.file), inHome('checks', 'zsh-glob.js')); delete c.file; write(inHome('registry.json'), r);
   assert.equal(list({ level: 'user' }).checks[0].status, 'on'); install(['claude']); assert.equal(list({ level: 'user' }).checks[0].status, 'on'); uninstall(); assert.ok(!fs.existsSync(inHome('checks')));
+});
+
+test('settings that were there before, and entries without a record of their installation, keep everything around them', () => {
+  const agy = configFile('antigravity', 'user'); const before = { 'mistake-to-hook': { enabled: false, PreToolUse: [] } }; write(agy, before);
+  again({ clients: ['claude', 'antigravity'] }); install(['antigravity']); assert.equal(json(agy)['mistake-to-hook'].PreToolUse.length, 1); uninstall(); assert.deepEqual(json(agy), before);
+  again({ clients: ['claude'] }); install(['claude']); fs.rmSync(inHome('installed.json')); uninstall(); assert.deepEqual(json(claude), { hooks: { PreToolUse: [] } });
+});
+
+test('a Windows command the user extended is not ours to change', () => {
+  const p = tempDir(); const o = { level: 'project', project: p }; install(['codex'], o); const file = configFile('codex', 'project', p); const d = json(file);
+  d.hooks.PreToolUse[0].hooks[0].commandWindows += ' & audit.exe'; write(file, d); assert.throws(() => uninstall(o), /edited by hand/); assert.match(fs.readFileSync(file, 'utf8'), /audit\.exe/);
+});
+
+test('listing a project reads nothing outside it', { skip: windows }, () => {
+  const p = tempDir(); const o = { level: 'project', project: p }; install(['claude'], o); const registry = path.join(p, '.mistake-to-hook/registry.json'); const away = path.join(h, 'away.json');
+  fs.renameSync(registry, away); fs.symlinkSync(away, registry); assert.throws(() => list(o), /outside the project/);
 });

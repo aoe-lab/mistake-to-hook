@@ -19,10 +19,11 @@ const contains = (o, word) => !word || [o.command, ...o.files.flatMap((f) => [f.
 
 /**
  * `hits` are the operations of one mistake. When some of them failed, those that succeeded did no harm.
- * One without a known result may have, so it still counts.
+ * One without a known result may have, so it still counts. With `corrected`, the user objected to operations that
+ * succeeded, so all of them did harm.
  * `match` limits the comparison to operations with that text, which says much more than all operations.
  */
-export function seen({ byClient, order }, hits, match = '') {
+export function seen({ byClient, order }, hits, match = '', { corrected = false } = {}) {
   const word = match.toLowerCase();
   if (word && !hits.some((o) => contains(o, word))) throw new Error('the text to match is in none of these operations');
   const rank = (o) => order.get(o.version) ?? -1;
@@ -30,16 +31,19 @@ export function seen({ byClient, order }, hits, match = '') {
   return [...new Set(hits.map((o) => o.client))].map((client) => {
     const own = hits.filter((o) => o.client === client); const all = byClient.get(client) ?? [];
     const failed = own.filter((o) => o.ok === false);
-    const harm = (failed.length ? own.filter((o) => o.ok !== true) : own).filter((o) => contains(o, word)); // only what the comparison below can find again
+    const harm = (failed.length && !corrected ? own.filter((o) => o.ok !== true) : own).filter((o) => contains(o, word)); // only what the comparison below can find again
     const types = new Set(own.map((o) => o.type));
     const like = all.filter((o) => types.has(o.type) && (!failed.length || o.ok !== null) && contains(o, word));
     if (!harm.length) return { client, times: own.length, failed: failed.length, last: null, version: null, newest: newest(all), laterOperations: 0, maybeFixed: null };
-    const version = newest(harm); const last = order.get(version);
-    const later = version ? like.filter((o) => rank(o) > last) : [];
+    const highest = newest(harm); const last = order.get(highest);
+    const latest = harm.reduce((a, b) => (b.time > a.time || (b.time === a.time && rank(b) > rank(a)) ? b : a));
+    // An occurrence without a version, at the end or without a time, may have happened on the newest version.
+    const dated = Math.max(0, ...harm.filter((o) => o.version).map((o) => o.time));
+    const known = Boolean(highest) && !harm.some((o) => !o.version && (!o.time || o.time >= dated));
+    const later = known ? like.filter((o) => rank(o) > last) : [];
     const earlier = like.length - later.length;
     const expected = earlier ? Math.min(1, harm.length / earlier) * later.length : 0;
-    const time = harm.reduce((t, o) => Math.max(t, o.time), 0);
-    return { client, times: own.length, failed: failed.length, last: time ? new Date(time).toISOString().slice(0, 10) : null, version, newest: newest(all), laterOperations: later.length, maybeFixed: version ? expected >= EXPECTED : null };
+    return { client, times: own.length, failed: failed.length, last: latest.time ? new Date(latest.time).toISOString().slice(0, 10) : null, version: latest.version ?? null, newest: newest(all), laterOperations: later.length, maybeFixed: known ? expected >= EXPECTED : null };
   });
 }
 

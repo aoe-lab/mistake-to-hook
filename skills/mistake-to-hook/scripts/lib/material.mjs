@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import { scanCheck } from './scan.mjs';
 import { readReplay, tally } from './tally.mjs';
-import { markMaterial, requireStage, STAGE_BEFORE } from './review-state.mjs';
+import { markMaterial, requireStage, STAGE_BEFORE, versionCode } from './review-state.mjs';
 import { inHome, writeFile } from './store.mjs';
 
 const MAX_ITEMS = 200;
@@ -19,7 +19,7 @@ export function reviewMaterial(id, stage) {
   if (!['safety', 'effect'].includes(stage)) throw new Error('stage must be "safety" or "effect"');
   const { source, meta, state } = requireStage(id, [STAGE_BEFORE[stage]], `review the ${stage} of`);
   const { run, known, codeReview, ...shown } = meta;
-  const parts = [`# Check\n\n${JSON.stringify(shown, null, 2)}`, `# Script\n\n${source}`];
+  const parts = [`# Version\n\n${versionCode(state.hash)}`, `# Check\n\n${JSON.stringify(shown, null, 2)}`, `# Script\n\n${source}`];
   if (stage === 'safety') parts.push(`# Names that appear only inside text or patterns\n\n${scanCheck(source).mentioned.join(', ') || '(none)'}`);
   else {
     const r = readReplay(id); const t = tally(id, {}, r);

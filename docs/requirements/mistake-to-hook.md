@@ -303,7 +303,7 @@ flowchart TB
 - AE1 到 AE14 在样例数据上全部通过。
 - 用一组人工标注的纠正样例测试本地筛选，样例包含中英文、不同说法，以及和被纠正的操作隔了几轮对话的情况；公布找回的比例，漏掉的逐条列出。
 - AE2 在使用 zsh 的 Claude Code 和 Codex 真实会话里各通过一次；AE4 在 Claude Code、Codex 和 pi 的真实会话里各通过一次。Antigravity CLI 没有实测之前，README 标为「未实测」。
-- 自动测试在 macOS 和 Windows 上都通过；Windows 的真实客户端没有实测之前，README 标为「未实测」。
+- 自动测试在 macOS、Linux 和 Windows 上都通过，其中 Linux 和 Windows 由 CI 运行，macOS 在本机运行；Windows 的真实客户端没有实测之前，README 标为「未实测」。
 - 用真实会话回放时，每个检查脚本都给出拦对、误拦、漏拦、无法判定和脚本出错的数量，用户据此决定是否安装。
 
 ### Scope Boundaries

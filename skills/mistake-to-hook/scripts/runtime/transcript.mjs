@@ -56,7 +56,7 @@ export function recentUserWords(client, source, words, { limitMs = 800 } = {}) {
   const end = performance.now() + limitMs;
   try {
     if (Array.isArray(source)) {
-      for (const e of [...source].reverse()) { const t = userText(client, e); if (t && matches(t, words)) return shorten(t); }
+      for (let i = source.length - 1; i >= 0 && performance.now() <= end; i--) { const t = userText(client, source[i]); if (t && matches(t, words)) return shorten(t); }
       return null;
     }
     for (const line of linesFromEnd(source)) {
