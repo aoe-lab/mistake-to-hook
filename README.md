@@ -11,7 +11,24 @@ Two examples:
 - `ls foo*` in zsh when nothing matches: refused, and the agent is told how to write it.
 - `gh pr merge`: you are asked first, and shown what you last said about merging.
 
-## Install
+## Quick start
+
+Copy this into Claude Code, Codex, Antigravity CLI or pi. The agent installs the skill and starts it.
+
+```text
+Install the mistake-to-hook skill and start it.
+
+1. Run `node --version`. If Node.js is missing or older than 22, tell me how to install it and stop.
+2. Run `npx -y skills add aoe-lab/mistake-to-hook -g -y`. If it fails, show me the error and stop.
+3. Read all of `~/.agents/skills/mistake-to-hook/SKILL.md`. If it is not there, use the folder the installer printed.
+4. Follow that file to find the mistakes you kept making in my sessions of the last 7 days.
+
+Wait for my answer every time the skill tells you to stop. Do not install any hook until I have seen its code and agreed.
+```
+
+Your client may ask you to allow the commands and network access. The skill reads your sessions and installs code, so you may want to [read it](skills/mistake-to-hook/SKILL.md) first.
+
+### Install it yourself
 
 You need Node.js 22 or later.
 
@@ -19,13 +36,13 @@ You need Node.js 22 or later.
 npx skills add aoe-lab/mistake-to-hook -g
 ```
 
-Add `#<tag>` to the name to stay on one version. The skill reads your sessions and installs code, so read it before you use it.
+Add `#<tag>` to the name to stay on one version. Then say this in your client:
 
-## Use
+> Use mistake-to-hook: find the mistakes you kept making in the last 30 days and turn them into hooks.
 
-Say this in your client:
+Without a number of days, it reads the last 7.
 
-> Use mistake-to-hook: find the mistakes you keep making and turn them into hooks.
+## What happens next
 
 It stops for you three times:
 
@@ -69,7 +86,7 @@ Checks are plain functions in `~/.mistake-to-hook/checks`, or in the project's `
 
 At project level, every client must also trust the project.
 
-**Not tested with the real program:** Antigravity CLI, and every client on Windows. Support for them follows the documentation.
+**Not tested with the real program:** Antigravity CLI, and every client on Windows. Support for them follows the documentation. On Linux, the automated tests pass and Claude Code and Codex find the skill; stopping a real operation there is not tested yet.
 
 ## Limits
 

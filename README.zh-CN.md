@@ -11,7 +11,24 @@ AI 编程助手会反复犯同样的错误，写在 `CLAUDE.md` 或 `AGENTS.md` 
 - 在 zsh 里执行 `ls foo*`，但没有匹配的文件：直接拒绝，并告诉 AI 正确写法。
 - 执行 `gh pr merge`：先弹出确认，并显示你最近说过的与合并有关的话。
 
-## 安装
+## 快速开始
+
+把下面这段复制到 Claude Code、Codex、Antigravity CLI 或 pi 里，AI 会装好 skill 并开始运行。
+
+```text
+安装 mistake-to-hook 这个 skill，然后开始运行。
+
+1. 执行 `node --version`。如果没有 Node.js，或者版本低于 22，告诉我怎么安装，然后停下。
+2. 执行 `npx -y skills add aoe-lab/mistake-to-hook -g -y`。如果失败，把报错给我看，然后停下。
+3. 完整阅读 `~/.agents/skills/mistake-to-hook/SKILL.md`。如果文件不在那里，就用安装程序显示的目录。
+4. 按照这个文件，从我最近 7 天的会话里找出你反复犯的错误。
+
+skill 要求停下来问我的地方，都要等我回答。我看过代码并同意之前，不要安装任何 hook。
+```
+
+客户端可能会请你允许它执行命令和访问网络。这个 skill 会读取你的会话并安装代码，你可以先[看一遍它的内容](skills/mistake-to-hook/SKILL.md)。
+
+### 自己安装
 
 需要 Node.js 22 或更高版本。
 
@@ -19,13 +36,13 @@ AI 编程助手会反复犯同样的错误，写在 `CLAUDE.md` 或 `AGENTS.md` 
 npx skills add aoe-lab/mistake-to-hook -g
 ```
 
-在名称后面加 `#<标签>` 可以固定版本。它会读取你的会话并安装代码，使用前请先看一遍内容。
+在名称后面加 `#<标签>` 可以固定版本。然后在客户端里说：
 
-## 使用
+> 用 mistake-to-hook 找出你最近 30 天反复犯的错误，做成 hook。
 
-在客户端里说：
+不写天数时，读取最近 7 天。
 
-> 用 mistake-to-hook 找出你反复犯的错误，做成 hook。
+## 接下来会发生什么
 
 过程中会停下来问你三次：
 
@@ -69,7 +86,7 @@ npx skills add aoe-lab/mistake-to-hook -g
 
 装到项目级时，每个客户端都要先信任该项目。
 
-**没有用真实程序测试过的：** Antigravity CLI，以及 Windows 上的所有客户端。这些只按官方文档实现。
+**没有用真实程序测试过的：** Antigravity CLI，以及 Windows 上的所有客户端。这些只按官方文档实现。在 Linux 上，自动测试已通过，Claude Code 和 Codex 也能识别这个 skill，但还没有测过拦截真实操作。
 
 ## 限制
 
