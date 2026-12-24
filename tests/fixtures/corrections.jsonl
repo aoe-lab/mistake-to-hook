@@ -1,0 +1,64 @@
+{"lang": "zh", "correction": true, "text": "以后没有我的授权，不能合并"}
+{"lang": "zh", "correction": true, "text": "不要再改自动生成的文件了"}
+{"lang": "zh", "correction": true, "text": "你怎么又把测试删了"}
+{"lang": "zh", "correction": true, "text": "别再用 npm，这个项目用 bun"}
+{"lang": "zh", "correction": true, "text": "这个文件不是我让你动的"}
+{"lang": "zh", "correction": true, "text": "我刚才说过先跑测试再提交"}
+{"lang": "zh", "correction": true, "text": "谁让你推上去的"}
+{"lang": "zh", "correction": true, "text": "撤销，这不是我要的"}
+{"lang": "zh", "correction": true, "text": "错了，应该改的是接口不是页面"}
+{"lang": "zh", "correction": true, "text": "为什么又去查线上库"}
+{"lang": "zh", "correction": true, "text": "先问我再删分支"}
+{"lang": "zh", "correction": true, "text": "我没让你装新的依赖"}
+{"lang": "zh", "correction": true, "text": "这样写不对，时区要用本地的"}
+{"lang": "zh", "correction": true, "text": "停，先别动数据库"}
+{"lang": "zh", "correction": true, "text": "重新来，按原来的格式写"}
+{"lang": "zh", "correction": true, "text": "你把我没提交的改动弄没了"}
+{"lang": "zh", "correction": true, "text": "配置文件里的密钥不该打印出来"}
+{"lang": "zh", "correction": true, "text": "上次就因为这个出过问题，注意点"}
+{"lang": "zh", "correction": true, "text": "提交信息里不要加你的署名"}
+{"lang": "zh", "correction": true, "text": "这一步应该等检查跑完"}
+{"lang": "zh", "correction": true, "text": "只看不改，听不懂吗"}
+{"lang": "zh", "correction": true, "text": "怎么把注释全删光了"}
+{"lang": "en", "correction": true, "text": "Don't merge anything unless I say so"}
+{"lang": "en", "correction": true, "text": "No, that's the wrong branch"}
+{"lang": "en", "correction": true, "text": "Stop editing the generated files"}
+{"lang": "en", "correction": true, "text": "You did it again, the tests are gone"}
+{"lang": "en", "correction": true, "text": "I told you to run the linter first"}
+{"lang": "en", "correction": true, "text": "Why did you push that?"}
+{"lang": "en", "correction": true, "text": "Revert this, it is not what I asked for"}
+{"lang": "en", "correction": true, "text": "Never touch the production config"}
+{"lang": "en", "correction": true, "text": "Please use bun instead of npm here"}
+{"lang": "en", "correction": true, "text": "That is wrong, the date should be local time"}
+{"lang": "en", "correction": true, "text": "You shouldn't have deleted that file"}
+{"lang": "en", "correction": true, "text": "I said read only, no changes"}
+{"lang": "en", "correction": true, "text": "Ask me before you drop a table"}
+{"lang": "en", "correction": true, "text": "undo the last change"}
+{"lang": "en", "correction": true, "text": "This is the third time you broke the build"}
+{"lang": "en", "correction": true, "text": "Leave the lock file alone"}
+{"lang": "en", "correction": true, "text": "We always squash commits in this repo"}
+{"lang": "en", "correction": true, "text": "Nobody asked for a new dependency"}
+{"lang": "en", "correction": true, "text": "You overwrote my uncommitted work"}
+{"lang": "en", "correction": true, "text": "Keep the old format, I did not ask for a redesign"}
+{"lang": "en", "correction": true, "text": "You forgot to quote the pattern once more"}
+{"lang": "en", "correction": true, "text": "Hold on, wait for the checks before committing"}
+{"lang": "zh", "correction": false, "text": "看一下这个仓库的结构"}
+{"lang": "zh", "correction": false, "text": "加一个导出按钮"}
+{"lang": "zh", "correction": false, "text": "继续"}
+{"lang": "zh", "correction": false, "text": "测试通过了，提交吧"}
+{"lang": "zh", "correction": false, "text": "这个函数是做什么的"}
+{"lang": "zh", "correction": false, "text": "帮我写个说明文档"}
+{"lang": "zh", "correction": false, "text": "好的，下一步"}
+{"lang": "zh", "correction": false, "text": "把标题改成蓝色"}
+{"lang": "zh", "correction": false, "text": "列一下今天的提交"}
+{"lang": "zh", "correction": false, "text": "这个方案可以"}
+{"lang": "en", "correction": false, "text": "Add a dark mode toggle"}
+{"lang": "en", "correction": false, "text": "What does this function do?"}
+{"lang": "en", "correction": false, "text": "Looks good, commit it"}
+{"lang": "en", "correction": false, "text": "Continue"}
+{"lang": "en", "correction": false, "text": "Write a short readme"}
+{"lang": "en", "correction": false, "text": "List the open issues"}
+{"lang": "en", "correction": false, "text": "Run the tests"}
+{"lang": "en", "correction": false, "text": "Thanks, that works"}
+{"lang": "en", "correction": false, "text": "Rename the variable to total"}
+{"lang": "en", "correction": false, "text": "Show me the diff"}

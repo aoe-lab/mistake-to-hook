@@ -1,0 +1,59 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# Docs: https://docs.coderabbit.ai/reference/configuration
+language: "en-US"
+
+reviews:
+  profile: "chill"
+  poem: false
+  in_progress_fortune: false
+  sequence_diagrams: false
+  suggested_reviewers: false
+
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    drafts: false
+    base_branches:
+      - ".*"
+
+  path_instructions:
+    - path: "skills/mistake-to-hook/scripts/runtime/**"
+      instructions: |
+        This code runs before every operation of an AI coding client.
+        - A failure inside it must never block the user: it lets the operation through and shows a message.
+        - Flag any input that makes it slow (each check has 500 ms, all checks together 4 s), including
+          regular expressions that can backtrack for a long time.
+        - redact.mjs masks secrets in text that is sent to a model. Report secret formats that get through,
+          and ordinary text that is masked by mistake.
+        - Only Node.js built-in modules are allowed, and the code must not use the network.
+
+    - path: "skills/mistake-to-hook/scripts/lib/**"
+      instructions: |
+        - install.mjs and configs.mjs edit the user's own client settings. Report any path that loses or
+          changes entries this tool did not create, leaves a half-written file, or cannot be undone.
+        - Before the user has confirmed the plan, nothing may be written to client settings, checks, the runtime
+          or the registry. The plan itself is saved in the tool's own folder; that is intended.
+        - Session files can be large, truncated or in an unknown format. Report anything that crashes or
+          silently drops data on such files.
+        - Paths must work on macOS, Linux and Windows.
+
+    - path: "skills/mistake-to-hook/**/*.md"
+      instructions: |
+        These files are instructions an AI agent follows. Report steps that contradict each other or the
+        scripts: commands, options, field names and stages must exist in scripts/cli.mjs and scripts/lib.
+
+    - path: "tests/**"
+      instructions: |
+        Every password, token and key here is made up to test masking. Do not report them as leaked secrets.
+        Report tests that would still pass if the behaviour they name were broken, and tests that could touch
+        the real home folder.
+
+    - path: "README*.md"
+      instructions: |
+        README.md and README.zh-CN.md must say the same things. Report differences in facts, numbers or steps.
+
+  tools:
+    markdownlint:
+      enabled: false
+    actionlint:
+      enabled: true
