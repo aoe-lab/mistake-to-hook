@@ -30,13 +30,14 @@ test('lexer: brackets, here-documents, qualifiers, redirects', () => {
   assert.equal(parseShell('ls *.log(N)').commands[0].words[1].value, '*.log(N)');
   assert.equal(parseShell('ls "a[1]"/*.txt').commands[0].words[1].dynamic, true);
   assert.deepEqual(names("git commit -m $'it\\'s ok' && gh pr merge 5"), ['git', 'gh']);
+  for (const [tag, end] of [['\\EOF', 'EOF'], ["'END OF'", 'END OF'], ['"E-1"', 'E-1'], ['EOF', 'EOF']]) assert.deepEqual(names(`cat <<${tag} > x\ngh pr merge 1\n${end}\nls`), ['cat', 'ls'], tag);
   assert.equal(parseShell('grep "a\\.b\\$" x').commands[0].words[1].value, 'a\\.b$');
   const [c] = parseShell('cd sub > /dev/null 2>&1 && ls').commands;
   assert.deepEqual([c.words.length, c.redirects.map((r) => r.value)], [2, ['/dev/null']]);
 });
 
 test('lexer: a folder is unknown when it depends on whether or where cd ran', () => {
-  for (const [command, expected] of [['cd sub & ls', ''], ['cd sub | cat; ls', ''], ['test -d a && cd a; ls', null], ['test -d a && cd a && ls', 'a'], ['if true; then cd a; fi; ls', null], ['cd a > /dev/null; ls', 'a'], ['cd a && make & ls', null], ['test -d a ||\ncd a\nls', null], ['make &&\n  cd a\nls', null]]) assert.equal(parseShell(command).commands.at(-1).folder, expected, command);
+  for (const [command, expected] of [['cd sub & ls', ''], ['cd sub | cat; ls', ''], ['test -d a && cd a; ls', null], ['test -d a && cd a && ls', 'a'], ['if true; then cd a; fi; ls', null], ['cd a > /dev/null; ls', 'a'], ['cd a && make & ls', null], ['test -d a ||\ncd a\nls', null], ['make &&\n  cd a\nls', null], ['(true)\ncd a\nls', 'a'], ['(cd b && make)\ncd a && ls', 'a']]) assert.equal(parseShell(command).commands.at(-1).folder, expected, command);
 });
 
 test('a pattern is matched literally in a folder whose name holds brackets', { skip: windows }, () => {
@@ -51,10 +52,11 @@ test('code cannot hide behind characters that end a line without showing it', ()
 });
 
 test('more secret formats are masked', () => {
-  for (const [text, secret] of [['{\\"password\\": \\"hunter2\\"}', 'hunter2'], ['DB_PASS=hunter2 make', 'hunter2'], ['tool --password   hunter2', 'hunter2'], ['tool --db-password hunter2', 'hunter2'], ['-H "Authorization: Custom id=1, sig=hunter2"', 'hunter2'], ['https://user:p@hunter2@host/x', 'hunter2'], ['https://hunter2token@host/x', 'hunter2'], ['curl -u me:hunter2 https://x.dev', 'hunter2'], ["curl -u 'me:my hunter2' u", 'hunter2'], ['-H \'Authorization: Digest username="me", response="hunter2"\'', 'hunter2'], ['kubectl create secret x --from-literal=password=hunter2', 'hunter2'], ['//r.dev/:_authToken=hunter2', 'hunter2'], ['{"Authorization": "Basic hunter2"}', 'hunter2'], ['> Authorization: Digest a=1, r=hunter2', 'hunter2'], ['sshpass -p hunter2 ssh h', 'hunter2'], ['mysql -u root -phunter2 db', 'hunter2'], ['-----BEGIN PGP PRIVATE KEY BLOCK-----\nhunter2', 'hunter2']]) assert.ok(!redact(text).includes(secret), text);
-  for (const text of ['git log --oneline', 'the token count is 12', 'https://x.dev/a?b=c', 'docker run -p 80:80 x', 'docker run -u 1000:1000 img', 'find /var/lib/mysql -name x -print', 'docker run --name mysql -p3306:3306 x', 'tests_passed: 12']) assert.equal(redact(text), text);
+  for (const [text, secret] of [['{\\"password\\": \\"hunter2\\"}', 'hunter2'], ['DB_PASS=hunter2 make', 'hunter2'], ['tool --password   hunter2', 'hunter2'], ['tool --db-password hunter2', 'hunter2'], ['-H "Authorization: Custom id=1, sig=hunter2"', 'hunter2'], ['https://user:p@hunter2@host/x', 'hunter2'], ['https://hunter2token@host/x', 'hunter2'], ['curl -u me:hunter2 https://x.dev', 'hunter2'], ["curl -u 'me:my hunter2' u", 'hunter2'], ['-H \'Authorization: Digest username="me", response="hunter2"\'', 'hunter2'], ['kubectl create secret x --from-literal=password=hunter2', 'hunter2'], ['//r.dev/:_authToken=hunter2', 'hunter2'], ['{"Authorization": "Basic hunter2"}', 'hunter2'], ['> Authorization: Digest a=1, r=hunter2', 'hunter2'], ['sshpass -p hunter2 ssh h', 'hunter2'], ['mysql -u root -phunter2 db', 'hunter2'], ['-----BEGIN PGP PRIVATE KEY BLOCK-----\nhunter2', 'hunter2'], ['token := "hunter2"', 'hunter2'], ['"password" => "hunter2"', 'hunter2'], ['api_key == "hunter2"', 'hunter2'], ['Authorization: `Bearer hunter2`', 'hunter2'], ['authorization = "Token hunter2 x"', 'hunter2'], ['curl -su me:hunter2 https://x.dev', 'hunter2'], ['curl -s \\\n  -u me:hunter2 \\\n  https://x.dev', 'hunter2'], ['curl "https://x.dev?a=1&b=2" -u me:hunter2', 'hunter2'], ["curl -u me:'hunter2 x' u", 'hunter2'], ['curl --proxy-user me:hunter2 u', 'hunter2'], ['DB_PASSWORD=abc,hunter2 psql', 'hunter2'], ['DB_PASSWORD=a\\$hunter2 psql', 'hunter2']]) assert.ok(!redact(text).includes(secret), text);
+  for (const text of ['git log --oneline', 'the token count is 12', 'https://x.dev/a?b=c', 'docker run -p 80:80 x', 'docker run -u 1000:1000 img', 'find /var/lib/mysql -name x -print', 'docker run --name mysql -p3306:3306 x', 'tests_passed: 12', 'curl -s -o out.txt https://x.dev', 'curl https://x.dev | sort -u names']) assert.equal(redact(text), text);
+  assert.match(redact('{"password": "a,b","user": "me"}'), /"user": "me"/); assert.match(redact('bash -c "DB_PASSWORD=x make" && echo "hi"'), /make" && echo "hi"$/);
   assert.match(redact('curl -H Authorization:$T https://a.com && gh pr merge 5'), /&& gh pr merge 5$/);
-  const start = performance.now(); redact('a'.repeat(200000)); redact(`${'a.'.repeat(100000)}://`); redact('https://host:8443/p,'.repeat(8000)); assert.ok(performance.now() - start < 1000);
+  const start = performance.now(); redact('a'.repeat(200000)); redact(`${'a.'.repeat(100000)}://`); redact('https://host:8443/p,'.repeat(8000)); redact('curl "a'.repeat(20000)); redact(`curl ${'\\a'.repeat(50000)}`); redact('password=,'.repeat(20000)); assert.ok(performance.now() - start < 1000);
 });
 
 test('large input with non-ASCII text reaches the checks intact', () => {

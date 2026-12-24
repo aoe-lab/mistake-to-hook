@@ -6,7 +6,7 @@
 | Ask | yes | no, refuses instead | yes | yes; refuses when it has no interface |
 | Only note | yes | yes | no, has no effect | yes |
 | Shell | the user's default shell | the user's default shell | unknown | bash |
-| Extra step | none | trust the entry in `/hooks` | trust the folder for project level | `/reload`; trust the project for project level |
+| Extra step | trust the folder for project level | trust the entry in `/hooks`; trust the project for project level | trust the folder for project level | `/reload`; trust the project for project level |
 
 - Do not offer a check to a client where the mistake cannot happen. Example: zsh stops on a pattern without matches and bash does not, so that check is not for pi.
 - At user level, Antigravity shares hooks between its CLI, IDE and desktop app.

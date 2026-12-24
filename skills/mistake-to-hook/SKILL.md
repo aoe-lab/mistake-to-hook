@@ -51,27 +51,28 @@ For each mistake a hook can stop, ask:
 3. Which clients, from those where the mistake can happen. See `references/clients.md`.
 4. Refuse, ask, or only note. Say what really happens on a client that lacks the chosen mode.
 
-Recommend an answer for each. For "stop suggesting it", write `{ "title": …, "problem": …, "keys": [each error key] }` to a file in the `work` folder and run `m2h ignore add --file <file>`. Never put text from a session on a command line.
+Recommend an answer for each. For "stop suggesting it", write `{ "title": …, "problem": …, "keys": [each error key] }` to a file in the `work` folder and run `m2h ignore add --file <file>`. Never put text from a session on a command line; write it to a file in the `work` folder and pass the file.
 
 ## 5. Write and review the checks
 
-For each chosen mistake, follow `references/write-check.md`, then `references/review.md`. The order is fixed and the script enforces it:
+For each chosen mistake, follow `references/write-check.md`, then `references/review.md`. Have the code reviewed and fix what the review finds **before** the first `m2h draft`. From there the order is fixed and the script enforces it:
 
-`draft` → safety review → `replay` → effect review → `ready`
+code review and fixes → `draft` → safety review → `replay` → effect review → `ready`
 
 Give each check an id that is not installed yet, unless it is meant to replace that check. A rejected check may be revised twice. After that it is dropped: tell the user why and go on with the others.
 
 ## 6. Prepare the installation
 
-For each level and project, run `m2h install --check <id> … --client <c> … --level user|project [--project <folder>]`. This only makes a plan.
+For each level and project, run `m2h install --check <id> [--check <id>]… --client <c> [--client <c>]… --level user|project [--project <folder>]`. Repeat the option for each value. This only makes a plan.
 
 ## 7. Confirm — third stop
 
 For every check run `m2h show --check <id>` and show the user:
 
 - the complete code;
-- caught, wrongly stopped, missed and undetermined counts, and "estimated" when `estimated` is true;
-- the reviewer's reasons, why anything was missed, and every form in `notCovered`;
+- caught, wrongly stopped, missed, undetermined and script error counts, and "estimated" when `estimated` is true. Say how many past occurrences the check was written from, and that the counts come from the same history, so they do not promise the same rate for new forms;
+- what the code review found and what became of it (`codeReview`);
+- the reviewer's reasons, why anything was missed or wrongly stopped, and every form in `notCovered`;
 - the files that will change, the entry added to each, and all warnings from the plan;
 - the code of every check in `alsoActive`: it came with the project and will run too.
 
@@ -79,8 +80,8 @@ Ask for confirmation. Only after a yes, run `m2h install --plan <plan>`. Report 
 
 ## Manage installed checks
 
-- `m2h list --level user`, and `m2h list --level project --project <folder>` for the current project. Report every entry in `problems`. Installing the check again with the usual plan repairs a missing entry, a wrong Node.js path or a changed runtime file.
+- `m2h list --level user`, and `m2h list --level project --project <folder>` for the current project. Report every entry in `problems`. Installing the check again with the usual plan repairs a missing entry, a wrong Node.js path or a changed runtime file. This also works without the draft, for example in a project someone else set up.
 - `m2h disable` or `m2h enable` with `--check <id> --level …`.
 - `m2h uninstall [--check <id>] --level …` makes a plan. Show it, ask, then run `m2h uninstall --plan <plan>`.
 - `m2h ignore list` and `m2h ignore remove --id <id>` bring back a suggestion.
-- A check reported as changed does not run. Ask the user which they want: `m2h install --check <id> …` puts the approved version back; to keep the change, do steps 1 to 3 and then review the changed script, `checks/<id>.js` in the folder that `list` prints, from step 5.
+- A check reported as changed does not run. Ask the user which they want: `m2h install --check <id> …` puts the approved version back, if this computer has a copy of it; to keep the change, do steps 1 to 3 and then review the changed script, whose path `list` prints as `script`, from step 5.

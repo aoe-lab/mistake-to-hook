@@ -69,3 +69,9 @@ test('an effect review of an unauthorized operation must list what is not covere
   assert.equal(review(d.id, 'effect', PASS, 'reviewer-1').stage, 'draft');
   makeSafe(d, run); replay(d.id); assert.equal(review(d.id, 'effect', { ...PASS, notCovered: [] }, 'reviewer-1').stage, 'ready');
 });
+
+test('a draft must say who reviewed its code', async () => {
+  const run = await start();
+  for (const codeReview of [undefined, { by: 'x' }, { by: 'none', findings: [] }, { by: 'x', findings: [{ problem: 'p' }] }]) assert.throws(() => saveDraft(draft({ codeReview }), run), /codeReview/);
+  saveDraft(draft({ codeReview: { by: 'none', reason: 'no subagents here', findings: [] } }), run);
+});

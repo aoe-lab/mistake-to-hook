@@ -12,7 +12,7 @@ export async function agreedRun(h, consent = {}) {
   return run;
 }
 export const draft = (over = {}) => ({
-  id: 'zsh-glob', title: 'Unmatched pattern', problem: 'zsh stops on a pattern without matches', source: GLOB.source, mode: 'deny', kind: 'syntax', clients: ['claude', 'codex'], types: ['shell'], known: [], errorPattern: 'no matches found',
+  id: 'zsh-glob', title: 'Unmatched pattern', problem: 'zsh stops on a pattern without matches', source: GLOB.source, mode: 'deny', kind: 'syntax', clients: ['claude', 'codex'], types: ['shell'], known: [], errorPattern: 'no matches found', codeReview: { by: 'subagent', findings: [] },
   examples: [{ expect: 'hit', op: { client: 'claude', type: 'shell', shell: 'zsh', command: 'ls foo*' }, files: [] }, { expect: 'pass', op: { client: 'claude', type: 'shell', shell: 'zsh', command: 'ls foo*' }, files: ['foo1'] }],
   ...over,
 });

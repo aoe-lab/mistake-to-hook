@@ -150,3 +150,20 @@ test('an unmatched wildcard is found in the folder the command runs in', () => {
   assert.equal(status('cd sub && ls foo*'), 'pass'); assert.equal(status('ls foo*'), 'hit'); assert.equal(status('cd sub && ls bar*'), 'hit');
   assert.equal(status('cd "$X" && ls bar*'), 'pass'); assert.equal(status('touch bar1 && ls bar*'), 'pass');
 });
+
+test('a full stack around a tool call does not lead out of the context', () => {
+  const op = { client: 'claude', type: 'shell', command: 'ls', cwd: '/', shell: 'zsh' };
+  for (const tool of ["tools.exists('a')", "tools.glob('a*')", "tools.shell('ls')"]) {
+    const r = runCheck(`function check(op, tools) { const k = 'const' + 'ructor'; let found = null; const f = () => { try { f(); } catch { } try { ${tool}; } catch (e) { try { if (e[k][k]('return typeof process')() === 'object') found = 'REACHED'; } catch { } } }; try { f(); } catch { } return found; }`, op, { limitMs: 3000 });
+    assert.notEqual(r.status, 'hit', tool);
+  }
+});
+
+test('every client: a file edit is judged, and unreadable input lets the operation through', () => {
+  const dir = installed([{ ...GLOB, id: 'edits', source: "function check(op) { return op.type === 'edit' && op.files.some((f) => f.path.endsWith('gen.go') && f.text.includes('new')) ? 'generated file' : null; }" }]); const cwd = tempDir();
+  const patch = '*** Begin Patch\n*** Update File: gen.go\n@@\n-a\n+new\n*** End Patch';
+  for (const [client, name, input] of [['claude', 'Write', { file_path: 'gen.go', content: 'new' }], ['claude', 'Edit', { file_path: 'gen.go', new_string: 'new' }], ['claude', 'NotebookEdit', { notebook_path: 'gen.go', new_source: 'new' }], ['codex', 'apply_patch', { command: patch }]]) assert.equal(decision(runHook(dir, client, { tool_name: name, tool_input: input, cwd })), 'deny', name);
+  for (const [name, args] of [['write_file', { Path: 'gen.go', Content: 'new' }], ['edit_file', { Path: 'gen.go', Replacement: 'new' }]]) assert.equal(runHook(dir, 'antigravity', { toolCall: { name, args }, cwd }).json.decision, 'deny', name);
+  const agy = runHook(dir, 'antigravity', '{oops'); assert.equal(agy.code, 0); assert.equal(agy.json.decision, 'allow'); assert.match(agy.json.reason, /did not check/);
+  const broken = runHook(installed([{ ...GLOB, source: "function check() { throw new Error('x'); }" }]), 'antigravity', hookInput('antigravity', 'ls', cwd)); assert.equal(broken.json.decision, 'allow');
+});

@@ -38,7 +38,7 @@ export function overview({ ops, messages }) {
 
 export function saveConsent(run, { excludeClients = [], excludeProjects = [] }) {
   const records = readJson(file(run, 'records.json'));
-  for (const p of excludeProjects) if (!records.ops.concat(records.messages).some((r) => inProject(r.project, p))) throw new Error(`no record belongs to project "${p}"`);
+  for (const p of excludeProjects) if (!records.ops.concat(records.messages).some((r) => covers(r, p))) throw new Error(`no record belongs to project "${p}"`);
   const scope = { excludeClients, excludeProjects };
   const all = overview(records);
   if (all.length && !overview(within(records, scope)).length) throw new Error(['this leaves nothing to analyse; leaving out a folder also leaves out every project below it', ...leftOut(run, excludeProjects).map((x) => `"${x.folder}" covers ${x.projects} project(s)`)].join('; '));
@@ -46,20 +46,28 @@ export function saveConsent(run, { excludeClients = [], excludeProjects = [] }) 
   return overview(scoped(run));
 }
 
-/** What each folder removes, so that a parent folder chosen by mistake is noticed. */
+/** What each folder removes, so that a parent folder chosen by mistake is noticed. Records of an unknown project go with it. */
 export function leftOut(run, folders = []) {
-  const sources = overview(readJson(file(run, 'records.json')));
-  return folders.map((folder) => {
-    const hit = sources.filter((s) => inProject(s.project, folder));
-    const sum = (key) => hit.reduce((n, s) => n + s[key], 0);
-    return { folder, projects: new Set(hit.map((s) => s.project)).size, sessions: sum('sessions'), characters: sum('characters') };
-  });
+  if (!folders.length) return [];
+  const { ops, messages } = readJson(file(run, 'records.json'));
+  const count = (folder, hit) => {
+    const found = overview({ ops: ops.filter(hit), messages: messages.filter(hit) }); const sum = (key) => found.reduce((n, s) => n + s[key], 0);
+    return { folder, projects: new Set(found.map((s) => s.project)).size, sessions: sum('sessions'), characters: sum('characters') };
+  };
+  const rows = folders.map((folder) => count(folder, (r) => covers(r, folder)));
+  const unknown = count('(unknown project)', nowhere);
+  return unknown.sessions ? [...rows, unknown] : rows;
 }
 
-function inProject(project, p) {
-  const root = p.replace(/[\\/]+$/, '') || p;
-  return project === root || (root !== '' && project.startsWith(/[\\/]$/.test(root) ? root : root + (root.includes('\\') ? '\\' : '/')));
+/** One spelling for a path. Windows paths differ only in letter case and slashes. */
+const spelling = (p) => { const s = /^(?:[A-Za-z]:|[\\/]{2})/.test(p) ? p.replace(/\\+/g, '/').toLowerCase() : p; return s.replace(/\/+$/, '') || s; };
+function inProject(folder, root) {
+  const [a, b] = [spelling(folder), spelling(root)];
+  return a === b || (b !== '' && a.startsWith(b.endsWith('/') ? b : `${b}/`));
 }
+/** The only rule for "this record belongs to that folder": where its session started, or where the operation ran. */
+const covers = (r, folder) => inProject(r.project, folder) || (r.cwd ? inProject(r.cwd, folder) : false);
+const nowhere = (r) => !r.project && !r.cwd;
 
 /** The only way later steps read records: without the excluded sources, and only after consent. */
 export function scoped(run) {
@@ -69,7 +77,7 @@ export function scoped(run) {
 }
 
 function within({ ops, messages, ...rest }, scope) {
-  const keep = (r) => !scope.excludeClients.includes(r.client) && !scope.excludeProjects.some((p) => inProject(r.project, p) || inProject(r.cwd ?? '', p));
+  const keep = (r) => !scope.excludeClients.includes(r.client) && !(scope.excludeProjects.length && (nowhere(r) || scope.excludeProjects.some((p) => covers(r, p))));
   return { ...rest, ops: ops.filter(keep), messages: messages.filter(keep) };
 }
 

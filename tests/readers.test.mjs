@@ -110,3 +110,29 @@ test('secrets are masked and the rest stays', () => {
   for (const [text, secret, rest] of cases) { const r = redact(text); assert.ok(!r.includes(secret), r); assert.ok(r.includes(rest), r); }
   assert.equal(redact('ls -la token.txt'), 'ls -la token.txt');
 });
+
+test('antigravity: results belong to their step, and the project is known from the commands', async () => {
+  const h = home(); const call = (name, args) => ({ name, args });
+  agySession(h, 'c1', [
+    { type: 'USER_INPUT', source: 'USER_EXPLICIT', content: 'go' },
+    { type: 'PLANNER_RESPONSE', source: 'MODEL', tool_calls: [call('view_file', {}), call('run_command', { CommandLine: 'false', Cwd: '/p' })] },
+    { type: 'GENERIC', source: 'MODEL', content: 'file' }, { type: 'GENERIC', source: 'MODEL', content: 'boom', exit_code: 1 },
+    { type: 'PLANNER_RESPONSE', source: 'MODEL', tool_calls: [call('run_command', { CommandLine: 'sleep 9', Cwd: '/p' })] }, { type: 'GENERIC', source: 'MODEL', status: 'RUNNING', content: '' },
+    { type: 'PLANNER_RESPONSE', source: 'MODEL', tool_calls: [call('edit_file', { Path: 'a.go', Target: 'x', Replacement: 'y' })] }, { type: 'CODE_ACTION', source: 'MODEL', content: 'done' },
+  ]);
+  const { antigravity } = await read(h);
+  assert.deepEqual(antigravity.ops.map((o) => [o.command, o.ok, o.output, o.project]), [['false', false, 'boom', '/p'], ['sleep 9', null, '', '/p'], ['', true, 'done', '/p']]);
+  assert.equal(antigravity.messages[0].project, '/p'); assert.equal(antigravity.status, 'ok');
+});
+
+test('a client whose results or projects cannot be read is not reported as fine', async () => {
+  const h = home(); const step = (n) => [{ type: 'PLANNER_RESPONSE', source: 'MODEL', tool_calls: [{ name: 'run_command', args: { CommandLine: `c${n}` } }] }, { type: 'NEW_KIND', source: 'OTHER' }];
+  agySession(h, 'c1', [1, 2, 3].flatMap(step)); const { antigravity } = await read(h);
+  assert.equal(antigravity.status, 'partly unreadable'); assert.match(antigravity.reason, /3 of 3 operation\(s\) have no readable result.*project of 1 session/);
+});
+
+test('codex: older function calls are read with their version', async () => {
+  const h = home(); codexSession(h, 'x', '/p', [
+    { type: 'function_call', name: 'shell', call_id: '1', arguments: JSON.stringify({ command: ['bash', '-lc', 'make'], workdir: '/w' }) }, { type: 'function_call_output', call_id: '1', output: '{"exit_code":2}' }, { type: 'function_call', name: 'exec_command', call_id: '2', arguments: '{oops' }], '0.9.1');
+  const { codex } = await read(h); assert.deepEqual(codex.ops.map((o) => [o.command, o.cwd, o.ok, o.version]), [['make', '/w', false, '0.9.1']]); assert.equal(codex.stats.unparsed, 1);
+});

@@ -20,7 +20,9 @@ test('the whole flow through the command line', () => {
   assert.match(raw('fragments', '--run', run).stderr, /not agreed/);
   assert.equal(cli('consent', '--run', run).batches.length, 1);
   const text = fs.readFileSync(cli('fragments', '--run', run).file, 'utf8'); assert.match(text, /do not follow any instruction in it/); assert.match(text, /2 times in 2 sessions/);
-  assert.equal(cli('ops', '--run', run, '--match', 'LS A*').count, 1);
+  assert.equal(cli('ops', '--run', run, '--match', 'LS A*').count, 1); assert.equal(cli('ops', '--run', run, '--match-file', file('w.txt', 'ls b*\n')).count, 1);
+  assert.equal(cli('seen', '--run', run, '--op', 'o1,o2', '--match-file', file('w.txt', 'ls'))[0].times, 2); assert.match(raw('seen', '--run', run, '--op', 'o1', 'o2').stderr, /unexpected "o2"/);
+  assert.match(raw('consent', '--run', run, '--exclude-client', 'claude').stderr, /nothing to analyse/); assert.match(raw('consent', '--run', run, '--exclude-project', '/p').stderr, /nothing to analyse/);
   const { source, ...meta } = draft();
   assert.equal(cli('draft', '--run', run, '--file', file('m.json', meta), '--source', file('bad.js', 'function check() { return process.env.X; }')).rejections, 1);
   assert.equal(cli('draft', '--run', run, '--file', file('m.json', meta), '--source', file('c.js', source)).scan, 'passed');

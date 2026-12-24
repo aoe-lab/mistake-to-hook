@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addIgnored, BATCH_LIMIT, buildBatches, CUES, errorKey, readIgnored, removeIgnored, renderBatch } from '../skills/mistake-to-hook/scripts/lib/candidates.mjs';
-import { seen } from '../skills/mistake-to-hook/scripts/lib/seen.mjs';
-import { createRun, scoped } from '../skills/mistake-to-hook/scripts/lib/run.mjs';
+import { addIgnored, BATCH_LIMIT, findOps, buildBatches, CUES, errorKey, readIgnored, removeIgnored, renderBatch } from '../skills/mistake-to-hook/scripts/lib/candidates.mjs';
+import { historyOf, seen } from '../skills/mistake-to-hook/scripts/lib/seen.mjs';
+import { createRun, leftOut, saveConsent, scoped } from '../skills/mistake-to-hook/scripts/lib/run.mjs';
 import { agreedRun } from './helpers/drafts.mjs';
 import { fixture } from './helpers/install.mjs';
-import { claudeSession, home, noMatch } from './helpers/sessions.mjs';
+import { agySession, claudeSession, codexSession, home, noMatch } from './helpers/sessions.mjs';
 
 const allText = (run) => { const b = buildBatches(scoped(run)); return b.map((_, i) => renderBatch(b, i + 1).text); };
 
@@ -47,12 +47,12 @@ test('a mistake that stopped with a newer client version is marked as maybe fixe
   claudeSession(h, 's1', '/p', [kill(true), kill(true)], '2.1.99'); claudeSession(h, 's2', '/p', [kill(true), noMatch('a*')], '2.1.100');
   claudeSession(h, 's3', '/p', [kill(false), kill(false), noMatch('b*')], '2.1.101');
   const fresh = async () => { const run = await agreedRun(h); const { ops } = scoped(run); return { run, ops, hits: ops.filter((o) => o.command.startsWith('pkill')) }; };
-  const few = await fresh(); assert.equal(seen(few.ops, few.hits, 'pkill -f')[0].maybeFixed, false);
+  const few = await fresh(); assert.equal(seen(historyOf(few.ops), few.hits, 'pkill -f')[0].maybeFixed, false);
   claudeSession(h, 's4', '/p', [kill(false)], '2.1.110');
   const { run, ops, hits } = await fresh();
-  assert.deepEqual(seen(ops, hits, 'pkill -f').map(({ last, ...s }) => s), [{ client: 'claude', times: 6, failed: 3, version: '2.1.100', newest: '2.1.110', laterOperations: 3, maybeFixed: true }]);
+  assert.deepEqual(seen(historyOf(ops), hits, 'pkill -f').map(({ last, ...s }) => s), [{ client: 'claude', times: 6, failed: 3, version: '2.1.100', newest: '2.1.110', laterOperations: 3, maybeFixed: true }]);
   assert.match(allText(run)[0], /key: shell:Exit code <n>\n.*\n {2}last: claude \d{4}-\d\d-\d\d on version 2\.1\.100/); assert.match(allText(run)[0], /no matches found: <pattern>\n.*\n {2}last: claude \S+ on version 2\.1\.101/);
-  assert.equal(seen(ops, hits.map((o) => ({ ...o, version: undefined })))[0].maybeFixed, null);
+  assert.equal(seen(historyOf(ops.map((o) => ({ ...o, version: undefined }))), hits.map((o) => ({ ...o, version: undefined })))[0].maybeFixed, null);
 });
 
 test('AE11: an ignored error is marked, and comes back after it is removed from the list', async () => {
@@ -100,4 +100,47 @@ test('labelled corrections: every one is kept; cue words only decide the order',
     const missed = real.filter((r) => !CUES.test(r.text));
     t.diagnostic(`${lang}: kept ${kept.length}/${real.length}, ranked early ${real.length - missed.length}/${real.length}; later: ${missed.map((r) => r.text).join(' | ')}`);
   }
+});
+
+test('an unknown result neither clears a mistake nor counts as normal, and a comparison with nothing is refused', async () => {
+  const op = (over) => ({ ref: 'o', client: 'codex', session: 's', type: 'shell', command: 'run x', files: [], ok: false, output: '', time: 1, version: '1.0.0', ...over });
+  const old = [1, 2, 3].map(() => op()); const newer = (ok) => Array.from({ length: 5 }, () => op({ ok, version: '1.1.0' }));
+  const one = (ops, hits, match) => seen(historyOf(ops), hits, match)[0];
+  assert.equal(one([...old, ...newer(true)], old, 'run').maybeFixed, true);
+  assert.equal(one([...old, ...newer(null)], old, 'run').maybeFixed, false);
+  const again = op({ ok: null, version: '1.2.0' }); assert.deepEqual([one([...old, ...newer(true), again], [...old, again], 'run').version, one([...old, ...newer(true), again], [...old, again], 'run').maybeFixed], ['1.2.0', false]);
+  const edit = op({ type: 'edit', command: '', files: [{ path: 'a.go', text: 'package wrong' }] });
+  assert.equal(one([edit], [edit], 'package wrong').times, 1); assert.throws(() => one([edit], [edit], 'typo'), /in none of these/);
+});
+
+test('leaving out clients and folders: every rule sees the same records', async () => {
+  const h = home(); claudeSession(h, 's1', '/a', ['SECRETWORD said here']); codexSession(h, 'c1', 'C:\\Work\\Private', [{ type: 'message', role: 'user', content: 'SECRETWORD' }]);
+  claudeSession(h, 's2', 'c:\\work\\private\\sub', ['SECRETWORD']); const f = claudeSession(h, 's3', '/b', ['keep this', { cmd: 'ls SECRETWORD' }]);
+  const fs = await import('node:fs'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').split('\n').map((l) => (l.includes('SECRETWORD') || l.includes('tool_result') ? l.replace('"cwd":"/b"', '"cwd":"/elsewhere"') : l)).join('\n'));
+  const run = await agreedRun(h, { excludeProjects: ['/a', 'C:/work/private', '/elsewhere'] });
+  assert.doesNotMatch(allText(run).join(), /SECRETWORD/); assert.match(allText(run).join(), /keep this/);
+  assert.deepEqual(leftOut(run, ['C:/work/private', '/elsewhere']).map((x) => [x.projects, x.sessions]), [[2, 2], [1, 1]]);
+  saveConsent(run, { excludeClients: ['claude'] }); assert.deepEqual([...new Set(scoped(run).messages.map((m) => m.client))], ['codex']);
+});
+
+test('a session of an unknown project is left out as soon as a project is left out', async () => {
+  const h = home(); agySession(h, 'c1', [{ type: 'USER_INPUT', source: 'USER_EXPLICIT', content: 'SECRETWORD' }]); claudeSession(h, 's1', '/a', ['x']); claudeSession(h, 's2', '/b', ['y']);
+  const run = await agreedRun(h); assert.match(allText(run).join(), /SECRETWORD/);
+  saveConsent(run, { excludeProjects: ['/a'] }); assert.doesNotMatch(allText(run).join(), /SECRETWORD/); assert.equal(leftOut(run, ['/a'])[1].folder, '(unknown project)');
+});
+
+test('a lookup says what it did not show, and shows everything about one operation', async () => {
+  const h = home(); claudeSession(h, 's1', '/p', ['x', ...Array.from({ length: 205 }, (_, i) => ({ cmd: `echo ${i}` })), { edit: '/p/a.ts', text: 'let q: any = 1' }]);
+  const records = scoped(await agreedRun(h)); const first = findOps(records, { match: 'echo' });
+  assert.deepEqual([first.count, first.shown], [205, 200]); assert.match(first.text, /5 more are not shown; continue with --from 201/);
+  assert.equal(findOps(records, { match: 'echo', from: 201 }).shown, 5);
+  const edit = records.ops.at(-1); assert.match(findOps(records, { refs: [edit.ref] }).text, /let q: any = 1/); assert.equal(findOps(records, { match: 'q: any' }).count, 1);
+  assert.throws(() => findOps(records, { refs: ['o999'] }), /not in this run/);
+});
+
+test('many kinds of errors do not push the conversations out of the first batch', async () => {
+  const h = home(); const steps = Array.from({ length: 300 }, (_, i) => ({ cmd: `tool ${'x'.repeat(250)}`, out: `error in ${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))} ${'y'.repeat(250)}`, fail: true }));
+  claudeSession(h, 's1', '/p', ['stop doing that', ...steps]); claudeSession(h, 's2', '/p', ['no, wrong file', ...steps]);
+  const b = buildBatches(scoped(await agreedRun(h))); const views = b.map((_, i) => renderBatch(b, i + 1));
+  assert.match(views[0].text, /stop doing that/); assert.ok(views.every((v) => v.characters <= BATCH_LIMIT)); assert.equal(views.map((v) => v.text.match(/key: shell:error in/g)?.length ?? 0).reduce((x, y) => x + y), 300);
 });

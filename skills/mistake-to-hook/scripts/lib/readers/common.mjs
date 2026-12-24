@@ -30,7 +30,11 @@ export class Collector {
   /** Remembers where a session started. Its main file counts more than the files of its subagents. */
   start(session, folder, main) { if (folder && (!this.starts.has(session) || (main && !this.starts.get(session).main))) this.starts.set(session, { folder, main }); }
 
-  finish() { for (const r of [...this.ops, ...this.messages]) r.project = this.starts.get(r.session)?.folder ?? r.project; }
+  finish() {
+    for (const r of [...this.ops, ...this.messages]) r.project = this.starts.get(r.session)?.folder ?? r.project;
+    this.stats.withoutProject = new Set([...this.ops, ...this.messages].filter((r) => !r.project).map((r) => r.session)).size;
+    this.stats.withoutResult = this.ops.filter((o) => o.ok === null).length;
+  }
 
   inRange(time) { return !time || time >= this.since; }
 

@@ -31,6 +31,8 @@ export function validateDraft(d) {
   if (d.errorPattern) { try { RegExp(d.errorPattern); } catch { fail('errorPattern is not a valid pattern'); } }
   const ex = d.examples ?? [];
   if (!ex.some((e) => e.expect === 'hit') || !ex.some((e) => e.expect === 'pass')) fail('examples need at least one "hit" and one "pass"');
+  const review = d.codeReview;
+  if (!review?.by || !Array.isArray(review.findings) || review.findings.some((f) => !f?.problem || !f.result) || (review.by === 'none' && !review.reason)) fail('codeReview must say who reviewed the code ({ by, findings: [{ problem, result }] }), or { by: "none", reason, findings: [] }');
   for (const e of ex) if (!e.op?.type || !e.op?.client) fail('each example needs op.client and op.type');
 }
 
@@ -88,6 +90,7 @@ export function recordVerdict(id, stage, verdict, session) {
   if (stage === 'effect') {
     const r = readJson(file(id, 'replay.json'));
     if (r.hash !== state.hash) throw new Error(`replay "${id}" again: its content changed`);
+    if (tally(id, verdict.judged, r).false && !verdict.falseReason) return reject(id, stage, ['normal operations were stopped and the verdict does not say why that is acceptable (falseReason)']);
     if (r.missed.length && !verdict.missedReason) return reject(id, stage, [`${r.missed.length} known occurrence(s) were missed and the verdict gives no reason`]);
   }
   return save(id, { ...state, session, stage: stage === 'safety' ? 'safe' : 'ready', verdicts: { ...state.verdicts, [stage]: verdict }, ...(stage === 'effect' ? { tally: tally(id, verdict.judged) } : {}) });

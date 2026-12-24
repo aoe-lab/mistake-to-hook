@@ -5,29 +5,40 @@ export function compareVersions(a, b) {
   for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
   return 0;
 }
-const newest = (ops) => ops.map((o) => o.version).filter(Boolean).sort(compareVersions).at(-1) ?? null;
+
+/** Operations by client, and the order of all versions. Made once, because every mistake is compared with it. */
+export function historyOf(ops) {
+  const byClient = new Map(); const versions = new Set();
+  for (const o of ops) { if (!byClient.has(o.client)) byClient.set(o.client, []); byClient.get(o.client).push(o); if (o.version) versions.add(o.version); }
+  return { byClient, order: new Map([...versions].sort(compareVersions).map((v, i) => [v, i])) };
+}
 
 // With this many expected and none seen, chance alone explains it in about 1 of 20 cases.
 const EXPECTED = 3;
+const contains = (o, word) => !word || [o.command, ...o.files.flatMap((f) => [f.path, f.text])].some((t) => t.toLowerCase().includes(word));
 
 /**
- * `hits` are the operations of one mistake. When some of them failed, only those count as harm.
+ * `hits` are the operations of one mistake. When some of them failed, those that succeeded did no harm.
+ * One without a known result may have, so it still counts.
  * `match` limits the comparison to operations with that text, which says much more than all operations.
  */
-export function seen(ops, hits, match = '') {
+export function seen({ byClient, order }, hits, match = '') {
   const word = match.toLowerCase();
+  if (word && !hits.some((o) => contains(o, word))) throw new Error('the text to match is in none of these operations');
+  const rank = (o) => order.get(o.version) ?? -1;
+  const newest = (ops) => ops.reduce((best, o) => (rank(o) > rank(best) ? o : best), {}).version ?? null;
   return [...new Set(hits.map((o) => o.client))].map((client) => {
-    const own = hits.filter((o) => o.client === client);
+    const own = hits.filter((o) => o.client === client); const all = byClient.get(client) ?? [];
     const failed = own.filter((o) => o.ok === false);
-    const harm = failed.length ? failed : own;
+    const harm = failed.length ? own.filter((o) => o.ok !== true) : own;
     const types = new Set(own.map((o) => o.type));
-    const like = ops.filter((o) => o.client === client && types.has(o.type) && o.command.toLowerCase().includes(word));
-    const version = newest(harm);
-    const later = version ? like.filter((o) => o.version && compareVersions(o.version, version) > 0) : [];
+    const like = all.filter((o) => types.has(o.type) && (!failed.length || o.ok !== null) && contains(o, word));
+    const version = newest(harm); const last = order.get(version);
+    const later = version ? like.filter((o) => rank(o) > last) : [];
     const earlier = like.length - later.length;
     const expected = earlier ? Math.min(1, harm.length / earlier) * later.length : 0;
-    const time = Math.max(...harm.map((o) => o.time));
-    return { client, times: own.length, failed: failed.length, last: time ? new Date(time).toISOString().slice(0, 10) : null, version, newest: newest(ops.filter((o) => o.client === client)), laterOperations: later.length, maybeFixed: version ? expected >= EXPECTED : null };
+    const time = harm.reduce((t, o) => Math.max(t, o.time), 0);
+    return { client, times: own.length, failed: failed.length, last: time ? new Date(time).toISOString().slice(0, 10) : null, version, newest: newest(all), laterOperations: later.length, maybeFixed: version ? expected >= EXPECTED : null };
   });
 }
 

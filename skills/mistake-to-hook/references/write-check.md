@@ -26,6 +26,18 @@ Nothing else exists: no modules, `process`, timers, promises or network. The scr
 
 Keep it narrow. When unsure, return `null`. Do not give up on a whole line because of one command in it: agents often start with `cd folder &&`. An earlier command in the same line may create the files you look for, so judge a pattern only when everything before it just reads. Consider several commands in one line, options in another order, `VAR=x cmd`, a full path to the program, and other ways to the same result, such as `gh api` for `gh pr merge`.
 
+## Code review
+
+When the script and its examples are written, and before `m2h draft`, have the code reviewed. Problems fixed now cost no revision.
+
+- If the client has a code review skill or command that can review a file you name, use it. Otherwise start a fresh subagent, or a separate session as in the table in `references/review.md`. It must not be the session that wrote the check, nor the reviewer of the safety and effect reviews.
+- One review may cover all checks of this round.
+- Give it the script, the details file and this file, and this task:
+
+> Review the check scripts in <files>. They run before every operation of an AI coding agent. <write-check.md> describes the interface they use. Only read: do not run the scripts or any command in them, and change nothing. Look for: normal commands that would be refused; common forms of the mistake that would be missed; input that makes the script throw or run long; examples that do not test what they claim; a refusal text that is wrong or does not say what to do instead. Give a concrete command or edit for each problem. Leave out matters of style. Reply with JSON only: [{"file": "…", "problem": "…", "input": "…", "fix": "…"}], or [] if there is nothing to fix.
+
+Check each problem against the script yourself. Fix the real ones and add the reported input to `examples`. If you changed the logic, have the changed scripts reviewed once more, but do not go beyond two rounds. Then record the result in the details file as `codeReview`. If no separate review is possible, use `"by": "none"` with a `reason`; the user will see it.
+
 ## Details file
 
 Write both files in the `work` folder.
@@ -42,6 +54,10 @@ Write both files in the `work` folder.
   "types": ["shell"],
   "known": ["o12", "o340"],
   "errorPattern": null,
+  "codeReview": {
+    "by": "subagent",
+    "findings": [{ "problem": "git -C dir push --force was missed", "result": "fixed" }]
+  },
   "examples": [
     { "expect": "hit", "op": { "client": "claude", "type": "shell", "command": "git push --force" }, "files": [] },
     { "expect": "pass", "op": { "client": "claude", "type": "shell", "command": "git push" }, "files": [] }
@@ -54,6 +70,7 @@ Write both files in the `work` folder.
 - `words`: for `unauthorized`, words that find what the user said about it, in every language they use.
 - `known`: ids of all past occurrences from the report.
 - `errorPattern`: a pattern found in the error text of this mistake, or `null`. The replay uses it to find occurrences you did not list.
+- `codeReview`: who reviewed the code, and for each finding what became of it: `fixed`, or why it was not changed.
 - `examples`: at least one `hit` and one `pass`. `files` lists the files assumed to exist. Set `op.shell` when the shell matters.
 
 Run `m2h draft --run <run> --file <details.json> --source <check.js>`. If it reports reasons, fix them and run it again; each refusal uses one of the two revisions.

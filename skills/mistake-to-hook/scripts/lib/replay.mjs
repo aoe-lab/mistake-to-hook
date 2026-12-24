@@ -5,9 +5,7 @@ import { shellOf } from '../runtime/operation.mjs';
 import { reject, requireStage, setStage } from './review-state.mjs';
 import { scoped } from './run.mjs';
 import { writeJson } from './store.mjs';
-import { readReplay, replayFile, tally } from './tally.mjs';
-
-export { readReplay, tally };
+import { replayFile } from './tally.mjs';
 
 /** File answers that the recorded error itself proves. Everything else is unknown. */
 function historyFiles(op, used) {
@@ -34,7 +32,9 @@ function speech(messages) {
   return (o) => { const l = sessions.get(key(o)) ?? []; const next = l.findIndex((m) => m.time > o.time); return { userBefore: short(next < 0 ? l.at(-1) : l[next - 1]), userAfter: next < 0 ? [] : l.slice(next, next + 2).map(short) }; };
 }
 
-const brief = (o) => ({ ref: o.ref, client: o.client, ok: o.ok, operation: o.type === 'edit' ? `edit ${o.files.map((f) => f.path).join(', ')}` : o.command.slice(0, 500), output: o.output.slice(0, 200) });
+const clip = (t, n) => (t.length > n ? `${t.slice(0, n)}… (${t.length - n} more characters)` : t);
+/** An operation as the reviewer sees it. Hits that need a judgement show more of it. */
+const brief = (o, limit = 500) => ({ ref: o.ref, client: o.client, ok: o.ok, operation: o.type === 'edit' ? 'edit' : clip(o.command, limit), ...(o.type === 'edit' ? { files: o.files.slice(0, 5).map((f) => ({ path: f.path, newText: clip(f.text, limit) })), ...(o.files.length > 5 ? { moreFiles: o.files.length - 5 } : {}) } : {}), output: clip(o.output, 200) });
 
 export function replay(id) {
   const { source, meta, state } = requireStage(id, ['safe', 'replayed'], 'replay');
@@ -63,8 +63,8 @@ export function replay(id) {
     const start = performance.now();
     const r = runCheck(source, o, { files: historyFiles(o, used) });
     times.push(performance.now() - start);
-    const item = { ...brief(o), ...(target || r.status === 'hit' ? said(o) : {}), ...(r.reason ? { reason: r.reason } : {}), ...(r.error ? { error: r.error } : {}) };
-    if (r.status === 'error') buckets.errors.push(item);
+    const item = { ...brief(o, r.status === 'hit' && !target ? 2000 : 500), ...(target || r.status === 'hit' ? said(o) : {}), ...(r.reason ? { reason: r.reason } : {}), ...(r.error ? { error: r.error } : {}) };
+    if (r.status === 'error') { buckets.errors.push(item); if (target) buckets.missed.push({ ...item, note: 'the script failed here, so the live hook would let it through' }); }
     else if (r.status === 'unknown') buckets.undetermined.push(item);
     else if (r.status === 'hit') (target ? buckets.correct : buckets.pending).push(item);
     else if (target) buckets.missed.push(item); else normal++;

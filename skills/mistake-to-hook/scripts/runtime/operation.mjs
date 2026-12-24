@@ -1,4 +1,7 @@
 // Turns each client's tool call into one shape, shared by history reading and live interception.
+/** The tools a check can judge. The entries in the clients are built from this list. */
+export const TOOLS = { claude: ['Bash', 'PowerShell', 'Write', 'Edit', 'NotebookEdit'], codex: ['Bash', 'apply_patch'], antigravity: ['run_command', 'write_file', 'edit_file'], pi: ['bash', 'powershell', 'write', 'edit'] };
+
 const file = (p, text) => ({ path: String(p ?? ''), text: String(text ?? '') });
 
 export function parsePatch(patch) {
@@ -16,6 +19,7 @@ export function parsePatch(patch) {
 
 /** Returns { type, command, files, shell? } or null when the tool is neither a shell call nor a file edit. */
 export function fromTool(client, name, input) {
+  if (!TOOLS[client]?.includes(name)) return null;
   const i = input ?? {};
   const shell = (command) => (typeof command === 'string' ? { type: 'shell', command, files: [], ...(/^powershell$/i.test(name) ? { shell: 'powershell' } : {}) } : null);
   const edit = (files) => ({ type: 'edit', command: '', files });
@@ -32,7 +36,7 @@ export function fromTool(client, name, input) {
   if (client === 'pi') {
     if (name === 'bash' || name === 'powershell') return shell(i.command);
     if (name === 'write') return edit([file(i.path, i.content)]);
-    if (name === 'edit') return edit([file(i.path, (i.edits ?? []).map((e) => e.newText).join('\n') || i.newText)]);
+    if (name === 'edit') return edit([file(i.path, (Array.isArray(i.edits) ? i.edits : []).map((e) => e?.newText ?? '').join('\n') || i.newText)]);
   }
   if (client === 'antigravity') {
     if (name === 'run_command') return shell(i.CommandLine);

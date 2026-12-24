@@ -18,7 +18,7 @@ const items = (list) => (list.length ? list.slice(0, MAX_ITEMS).map((i) => JSON.
 export function reviewMaterial(id, stage) {
   if (!['safety', 'effect'].includes(stage)) throw new Error('stage must be "safety" or "effect"');
   const { source, meta, state } = requireStage(id, [STAGE_BEFORE[stage]], `review the ${stage} of`);
-  const { run, known, ...shown } = meta;
+  const { run, known, codeReview, ...shown } = meta;
   const parts = [`# Check\n\n${JSON.stringify(shown, null, 2)}`, `# Script\n\n${source}`];
   if (stage === 'safety') parts.push(`# Names that appear only inside text or patterns\n\n${scanCheck(source).mentioned.join(', ') || '(none)'}`);
   else {

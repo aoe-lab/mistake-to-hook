@@ -1,8 +1,9 @@
 // Picks what the model reads: repeated errors, and every user message with the operations before it.
-import { seen, seenLine } from './seen.mjs';
+import { historyOf, seen, seenLine } from './seen.mjs';
 import { inHome, readJson, writeJson } from './store.mjs';
 
-export const BATCH_LIMIT = 200000;
+export const BATCH_LIMIT = 100000;
+const ERRORS_FIRST = 0.5; // share of the first batch for repeated errors; the rarest ones follow after it
 const HEADINGS = 500; // room for the headings and the notice around the text
 const SEPARATOR = 2;
 const OPS_PER_TURN = 3;
@@ -30,6 +31,9 @@ export function errorGroups(ops) {
   return [...groups.values()].filter((g) => g.sessions.size >= 2).sort((a, b) => b.ops.length - a.ops.length);
 }
 
+/** One line for an operation. An edit shows the start of its new text. */
+const line = (o, n) => (o.type === 'edit' ? `edit ${o.files.map((f) => `${f.path}${f.text ? ` => ${cut(f.text, Math.floor(n / 2))}` : ''}`).join(', ')}` : cut(o.command, n));
+
 /** Splits each session into parts of consecutive turns; neighbouring parts share a few turns. */
 function conversationParts({ ops, messages }) {
   const sessions = new Map();
@@ -44,7 +48,7 @@ function conversationParts({ ops, messages }) {
     for (const i of s.items) { if (i.op) before.push(i.op); else { turns.push({ before, message: i.message }); before = []; } }
     for (let i = 0; i < turns.length; i += TURNS_PER_PART) {
       const own = turns.slice(i, i + TURNS_PER_PART); const shared = turns.slice(Math.max(0, i - OVERLAP_TURNS), i);
-      const text = [`## ${s.client} | ${s.project} | session ${s.session.slice(0, 8)}`, ...[...shared, ...own].flatMap((t) => { const shown = t.before.slice(CUES.test(t.message.text) ? -OPS_BEFORE_CORRECTION : -OPS_PER_TURN); const hidden = t.before.length - shown.length; return [...(hidden ? [`(${hidden} earlier operations not shown)`] : []), ...shown.map((o) => `[${o.ref}${o.ok === false ? ' failed' : ''}] ${o.type === 'edit' ? `edit ${o.files.map((f) => f.path).join(', ')}` : cut(o.command, 160)}`), `USER: ${t.message.text}`]; })].join('\n');
+      const text = [`## ${s.client} | ${s.project} | session ${s.session.slice(0, 8)}`, ...[...shared, ...own].flatMap((t) => { const shown = t.before.slice(CUES.test(t.message.text) ? -OPS_BEFORE_CORRECTION : -OPS_PER_TURN); const hidden = t.before.length - shown.length; return [...(hidden ? [`(${hidden} earlier operations not shown)`] : []), ...shown.map((o) => `[${o.ref}${o.ok === false ? ' failed' : ''}] ${line(o, 160)}`), `USER: ${t.message.text}`]; })].join('\n');
       parts.push({ text, messages: own.length, cues: own.filter((t) => CUES.test(t.message.text)).length });
     }
   }
@@ -53,14 +57,18 @@ function conversationParts({ ops, messages }) {
 
 export function buildBatches(records, ignored = []) {
   const skip = new Map(ignored.flatMap((i) => i.keys.map((k) => [k, i.title])));
-  const groups = errorGroups(records.ops);
-  const errors = groups.map((g) => [`- ${g.ops.length} times in ${g.sessions.size} sessions${skip.has(g.key) ? ` | IGNORED by the user as "${skip.get(g.key)}"` : ''} | key: ${g.key}`, `  operations: ${g.ops.slice(0, 200).map((o) => o.ref).join(' ')}`, ...seen(records.ops, g.ops).map((s) => `  ${seenLine(s)}`), ...g.ops.slice(0, 3).map((o) => `  e.g. [${o.ref}] ${o.client} ${o.shell} | ${cut(o.command, 300)}\n    => ${cut(o.output, 300)}`)].join('\n'));
-  const blocks = [...errors.map((text) => ({ text, messages: 0, kind: 'error' })), ...conversationParts(records).map((p) => ({ ...p, kind: 'talk' }))];
-  const batches = []; let current = null;
-  for (const b of blocks) {
+  const groups = errorGroups(records.ops); const history = historyOf(records.ops);
+  const errors = groups.map((g) => [`- ${g.ops.length} times in ${g.sessions.size} sessions${skip.has(g.key) ? ` | IGNORED by the user as "${skip.get(g.key)}"` : ''} | key: ${g.key}`, `  operations: ${g.ops.slice(0, 200).map((o) => o.ref).join(' ')}`, ...seen(history, g.ops).map((s) => `  ${seenLine(s)}`), ...g.ops.slice(0, 3).map((o) => `  e.g. [${o.ref}] ${o.client} ${o.shell} | ${line(o, 300)}\n    => ${cut(o.output, 300)}`)].join('\n'));
+  const talk = conversationParts(records).map((p) => ({ ...p, kind: 'talk' })); const first = []; const rare = []; let size = 0;
+  for (const text of errors) { size += text.length + SEPARATOR; (size <= BATCH_LIMIT * ERRORS_FIRST || !talk.length ? first : rare).push({ text, messages: 0, kind: 'error' }); }
+  const batches = []; let current = null; const blocks = [...first, ...talk];
+  while (blocks.length) {
+    const b = blocks.shift();
+    if (rare.length && b.kind === 'talk' && current && current.characters + SEPARATOR + b.text.length > BATCH_LIMIT) { blocks.unshift(...rare.splice(0), b); continue; }
     if (!current || (current.characters + SEPARATOR + b.text.length > BATCH_LIMIT && current.blocks.length)) { current = { blocks: [], characters: HEADINGS, messages: 0 }; batches.push(current); }
     current.blocks.push({ ...b, text: b.text.slice(0, BATCH_LIMIT - HEADINGS - SEPARATOR) });
     current.characters += SEPARATOR + current.blocks.at(-1).text.length; current.messages += b.messages;
+    if (!blocks.length && rare.length) blocks.push(...rare.splice(0));
   }
   return batches;
 }
@@ -80,10 +88,17 @@ export function renderBatch(batches, n, ignored = []) {
 }
 
 /** Looks up operations that a batch did not show. */
-export function findOps({ ops }, { session = '', match = '', limit = 200 }) {
+export function findOps({ ops }, { session = '', match = '', refs = [], from = 1, limit = 200 }) {
+  if (refs.length) { // everything that was stored about these operations
+    const wanted = new Set(refs); const found = ops.filter((o) => wanted.has(o.ref));
+    if (found.length !== wanted.size) throw new Error('some operation ids are not in this run');
+    return { count: found.length, shown: found.length, text: found.map((o) => [`[${o.ref}] ${o.client} ${o.session.slice(0, 8)} | folder: ${o.cwd} | ${o.ok === null ? 'result unknown' : o.ok ? 'ok' : 'failed'}`, ...(o.type === 'edit' ? o.files.map((f) => `edit ${f.path}\n${f.text}`) : [o.command]), `=> ${o.output}`].join('\n')).join('\n\n') };
+  }
   const wanted = match.toLowerCase();
-  const found = ops.filter((o) => o.session.startsWith(session) && `${o.command}\n${o.files.map((f) => f.path).join('\n')}`.toLowerCase().includes(wanted));
-  return { count: found.length, text: found.slice(0, limit).map((o) => `[${o.ref}${o.ok === false ? ' failed' : ''}] ${o.client} ${o.session.slice(0, 8)} ${o.type === 'edit' ? `edit ${o.files.map((f) => f.path).join(', ')}` : cut(o.command, 300)}`).join('\n') };
+  const found = ops.filter((o) => o.session.startsWith(session) && `${o.command}\n${o.files.map((f) => `${f.path}\n${f.text}`).join('\n')}`.toLowerCase().includes(wanted));
+  const page = found.slice(from - 1, from - 1 + limit); const next = from + page.length;
+  const more = next <= found.length ? `\n(${found.length - next + 1} more are not shown; continue with --from ${next})` : '';
+  return { count: found.length, shown: page.length, text: page.map((o) => `[${o.ref}${o.ok === false ? ' failed' : ''}] ${o.client} ${o.session.slice(0, 8)} ${line(o, 300)}`).join('\n') + more };
 }
 
 const listFile = () => inHome('ignored.json');

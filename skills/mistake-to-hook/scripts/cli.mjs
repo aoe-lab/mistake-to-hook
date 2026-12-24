@@ -8,7 +8,7 @@ const fs = await import('node:fs');
 const { CLIENTS, CAN_ASK, CAN_NOTE } = await import('./runtime/adapters.mjs');
 const c = await import('./lib/candidates.mjs');
 const runs = await import('./lib/run.mjs');
-const { seen } = await import('./lib/seen.mjs');
+const { historyOf, seen } = await import('./lib/seen.mjs');
 const state = await import('./lib/review-state.mjs');
 const { scanCheck } = await import('./lib/scan.mjs');
 const { replay } = await import('./lib/replay.mjs');
@@ -19,7 +19,7 @@ const { ensureDir, inHome } = await import('./lib/store.mjs');
 
 const many = { type: 'string', multiple: true, default: [] };
 const one = { type: 'string' };
-const options = { days: one, run: one, batch: one, check: many, client: many, level: one, project: one, stage: one, session: one, file: one, source: one, plan: one, id: one, match: one, op: many, 'exclude-client': many, 'exclude-project': many };
+const options = { days: one, run: one, batch: one, check: many, client: many, level: one, project: one, stage: one, session: one, file: one, source: one, plan: one, id: one, match: one, 'match-file': one, from: one, op: many, 'exclude-client': many, 'exclude-project': many };
 const split = (l) => l.flatMap((v) => v.split(',')).map((v) => v.trim()).filter(Boolean);
 
 const commands = {
@@ -27,8 +27,8 @@ const commands = {
   scan: async (o) => { const days = Number(o.days ?? 7); if (!(days > 0)) throw new Error('--days must be a positive number'); return runs.createRun({ days, ...(o.client.length ? { clients: known(split(o.client)) } : {}) }); },
   consent: (o) => { const sources = runs.saveConsent(need(o, 'run'), { excludeClients: known(split(o['exclude-client'])), excludeProjects: o['exclude-project'] }); return { sources, leftOut: runs.leftOut(o.run, o['exclude-project']), batches: c.buildBatches(runs.scoped(o.run)).map((b, i) => ({ batch: i + 1, characters: b.characters, messages: b.messages })) }; },
   fragments: (o) => { const n = Number(o.batch ?? 1); const ignored = c.readIgnored(); const { text, ...info } = c.renderBatch(c.buildBatches(runs.scoped(need(o, 'run')), ignored), n, ignored); return { ...info, file: runs.saveBatch(o.run, n, asData(text)) }; },
-  ops: (o) => { const { count, text } = c.findOps(runs.scoped(need(o, 'run')), { session: o.session, match: o.match }); return { count, file: runs.saveBatch(o.run, 'lookup', asData(text || '(none)')) }; },
-  seen: (o) => { const { ops } = runs.scoped(need(o, 'run')); const refs = new Set(split(o.op)); if (!refs.size) throw new Error('--op is required'); const hits = ops.filter((x) => refs.has(x.ref)); if (hits.length !== refs.size) throw new Error('some operation ids are not in this run'); return seen(ops, hits, o.match); },
+  ops: (o) => { const { count, shown, text } = c.findOps(runs.scoped(need(o, 'run')), { session: o.session, match: textToMatch(o), refs: split(o.op), from: Number(o.from ?? 1) }); return { count, shown, file: runs.saveBatch(o.run, 'lookup', asData(text || '(none)')) }; },
+  seen: (o) => { const { ops } = runs.scoped(need(o, 'run')); const refs = new Set(split(o.op)); if (!refs.size) throw new Error('--op is required'); const hits = ops.filter((x) => refs.has(x.ref)); if (hits.length !== refs.size) throw new Error('some operation ids are not in this run'); return seen(historyOf(ops), hits, textToMatch(o)); },
   ignore: (o, [action]) => {
     if (action === 'add') return { id: c.addIgnored(JSON.parse(fs.readFileSync(need(o, 'file'), 'utf8'))) };
     if (action === 'remove') { c.removeIgnored(need(o, 'id')); return { removed: o.id }; }
@@ -53,6 +53,8 @@ const commands = {
   disable: (o) => inst.setEnabled({ id: single(o), enabled: false, level: need(o, 'level'), project: o.project }),
   enable: (o) => inst.setEnabled({ id: single(o), enabled: true, level: need(o, 'level'), project: o.project }),
 };
+/** Text from a session comes in a file, so that no shell reads it. */
+function textToMatch(o) { return o['match-file'] ? fs.readFileSync(o['match-file'], 'utf8').trim() : o.match; }
 function need(o, name) { if (!o[name]) throw new Error(`--${name} is required`); return o[name]; }
 function single(o) { if (o.check.length !== 1) throw new Error('give exactly one --check'); return o.check[0]; }
 function known(list) { for (const x of list) if (!CLIENTS.includes(x)) throw new Error(`unknown client "${x}"; use ${CLIENTS.join(', ')}`); return list; }
@@ -60,5 +62,6 @@ function known(list) { for (const x of list) if (!CLIENTS.includes(x)) throw new
 try {
   const { values, positionals: [name, ...rest] } = parseArgs({ options, allowPositionals: true });
   if (!Object.hasOwn(commands, name ?? '')) throw new Error(`usage: cli.mjs <${Object.keys(commands).join('|')}> [options]`);
+  if (rest.length > (name === 'ignore' ? 1 : 0)) throw new Error(`unexpected "${rest.at(-1)}"; give several values as --op o1,o2 or repeat the option`);
   console.log(JSON.stringify(await commands[name](values, rest), null, 2));
 } catch (e) { console.error(`Error: ${e.message}`); process.exitCode = 1; }

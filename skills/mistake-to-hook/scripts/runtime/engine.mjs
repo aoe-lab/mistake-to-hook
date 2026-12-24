@@ -11,6 +11,10 @@ export const TOTAL_LIMIT_MS = 4000; // client timeout is 10 s; the rest is for s
 const STRICTNESS = ['note', 'ask', 'deny'];
 const MAX_ENTRIES = 20000;
 
+export const CHECK_ID = /^[a-z0-9][a-z0-9-]{0,60}$/;
+/** File name of an installed script. New versions get a new name, so replacing the registry switches all of them at once. */
+export const scriptFile = (c) => c.file ?? `${c.id}.js`;
+
 export const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
 
 export const segmentToRegExp = (s) => new RegExp(`^${s.replace(/\[[^\]]*\]|[*?]|[^*?[]+|\[/g, (m) => {
@@ -57,7 +61,9 @@ export const diskFiles = {
 };
 
 const SETUP = `(function (host) { 'use strict';
-  const call = (name, arg, folder) => { if (folder === null) return null; const r = JSON.parse(host(name, JSON.stringify([String(arg), String(folder ?? '')]))); if (r.unknown) throw new Error('unknown file state'); return r.value; };
+  // An error of the outer runtime, such as a full stack, must not reach the check: it would lead out of this context.
+  const ask = (name, text) => { let answer; try { answer = host(name, text); } catch { answer = null; } if (typeof answer !== 'string') throw new Error('a tool failed'); return answer; };
+  const call = (name, arg, folder) => { if (folder === null) return null; const r = JSON.parse(ask(name, JSON.stringify([String(arg), String(folder ?? '')]))); if (r.unknown) throw new Error('unknown file state'); return r.value; };
   return Object.freeze({ exists: (p, folder) => call('exists', p, folder), glob: (p, folder) => call('glob', p, folder), shell: (c) => call('shell', c) });
 })`;
 
@@ -68,11 +74,12 @@ const SETUP = `(function (host) { 'use strict';
 export function runCheck(source, op, { files = diskFiles, limitMs = CHECK_LIMIT_MS } = {}) {
   const input = toCheckInput(op);
   let unknown = false;
-  // The host function only takes and returns strings, and never throws, so no host object reaches the check.
+  // The host function only takes and returns strings. SETUP catches the errors it cannot catch itself.
   const host = (name, arg) => {
     try {
       const [a, folder] = JSON.parse(arg);
       const full = folder && !/^(?:~|[\\/]|[A-Za-z]:[\\/])/.test(a) ? `${folder}/${a}` : a;
+      if (name !== 'shell' && process.platform === 'win32' && /^[\\/]{2}/.test(full)) return '{"value":null}'; // would contact another computer
       const value = name === 'shell' ? parseShell(a) : files[name](full, input.cwd, a);
       if (value === undefined) { unknown = true; return '{"unknown":true}'; }
       return JSON.stringify({ value });
@@ -104,7 +111,7 @@ export function loadRegistry(dir) {
   if (!fs.existsSync(file)) return { version: 1, checks: [] };
   const data = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (data?.version !== 1 || !Array.isArray(data.checks)) throw new Error('registry.json has an unknown format');
-  for (const c of data.checks) if (!/^[a-z0-9][a-z0-9-]{0,60}$/.test(c?.id) || !Array.isArray(c.clients) || !Array.isArray(c.types)) throw new Error('registry.json holds an invalid check');
+  for (const c of data.checks) if (!CHECK_ID.test(c?.id) || !Array.isArray(c.clients) || !Array.isArray(c.types) || (c.file !== undefined && !/^[a-z0-9][a-z0-9-]{0,60}\.[0-9a-f]{12}\.js$/.test(c.file))) throw new Error('registry.json holds an invalid check');
   return data;
 }
 
@@ -118,7 +125,7 @@ export function runChecks(dir, op, { totalMs = TOTAL_LIMIT_MS, now = () => perfo
     const left = deadline - now();
     if (left < 20) { problems.push(`"${c.title}" did not run: out of time`); continue; }
     let source;
-    try { source = fs.readFileSync(path.join(dir, 'checks', `${c.id}.js`), 'utf8'); } catch { problems.push(`"${c.title}" did not run: its script is missing`); continue; }
+    try { source = fs.readFileSync(path.join(dir, 'checks', scriptFile(c)), 'utf8'); } catch { problems.push(`"${c.title}" did not run: its script is missing`); continue; }
     if (sha256(source) !== c.sha256) { problems.push(`"${c.title}" did not run: its script changed after you approved it and needs a new review`); continue; }
     const r = runCheck(source, op, { limitMs: Math.min(left, CHECK_LIMIT_MS) });
     if (r.status === 'hit') hits.push({ id: c.id, title: c.title, mode: c.mode, kind: c.kind, words: c.words ?? [], reason: r.reason });

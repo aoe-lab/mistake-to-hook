@@ -2,9 +2,13 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
+import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { beforeEach, test } from 'node:test';
 import { applyInstall, applyUninstall, list, planInstall, planUninstall, setEnabled } from '../skills/mistake-to-hook/scripts/lib/install.mjs';
+import { configFile, entryFor } from '../skills/mistake-to-hook/scripts/lib/configs.mjs';
+import { fromTool, TOOLS } from '../skills/mistake-to-hook/scripts/runtime/operation.mjs';
+import { runChecks } from '../skills/mistake-to-hook/scripts/runtime/engine.mjs';
 import { load } from '../skills/mistake-to-hook/scripts/lib/review-state.mjs';
 import { replay } from '../skills/mistake-to-hook/scripts/lib/replay.mjs';
 import { inHome } from '../skills/mistake-to-hook/scripts/lib/store.mjs';
@@ -117,7 +121,7 @@ test('disable stops a check, enable restores it, and an edited script is reporte
   install(['claude']); const status = () => list({ level: 'user' }).checks[0].status; const hit = () => runHook(inHome(), 'claude', hookInput('claude', 'ls nothing-here*', h)).json;
   setEnabled({ id: 'zsh-glob', enabled: false, level: 'user' }); assert.equal(status(), 'off'); assert.equal(hit(), null);
   setEnabled({ id: 'zsh-glob', enabled: true, level: 'user' }); assert.equal(status(), 'on');
-  fs.appendFileSync(inHome('checks/zsh-glob.js'), ' '); assert.match(status(), /changed after approval/); assert.match(hit().systemMessage, /needs a new review/);
+  fs.appendFileSync(list({ level: 'user' }).checks[0].script, ' '); assert.match(status(), /changed after approval/); assert.match(hit().systemMessage, /needs a new review/);
 });
 
 test('a missing entry is reported', () => { install(['claude']); write(claude, {}); assert.match(list({ level: 'user' }).problems[0], /entry is missing/); });
@@ -125,4 +129,59 @@ test('a missing entry is reported', () => { install(['claude']); write(claude, {
 test('removing one of two checks keeps the entry', () => {
   ready({ id: 'second' }); install(['claude'], { ids: ['zsh-glob', 'second'] }); uninstall({ ids: ['second'] });
   assert.equal(json(claude).hooks.PreToolUse.length, 1); assert.deepEqual(json(inHome('registry.json')).checks.map((c) => c.id), ['zsh-glob']);
+});
+
+const again = (over) => { const d = draft(over); makeSafe(d, run); replay(d.id); review(d.id, 'effect'); };
+
+test('a change of mode is a new version: clients that were not chosen are named and do not change silently', () => {
+  again({ mode: 'note' }); install(['claude', 'codex']); again({ mode: 'deny' });
+  const plan = planInstall({ ids: ['zsh-glob'], clients: ['claude'], level: 'user' }); assert.ok(plan.warnings.some((w) => /stops working in codex/.test(w)), plan.warnings.join());
+  applyInstall(plan.plan); const result = (client) => runChecks(inHome(), { client, type: 'shell', command: 'ls nothing-here*', files: [], cwd: h, shell: 'zsh' }).mode;
+  assert.deepEqual([result('claude'), result('codex')], ['deny', null]);
+});
+
+test('an update that fails half way leaves the installed checks working', { skip: windows }, () => {
+  again({ id: 'second' }); const ids = ['zsh-glob', 'second']; install(['claude'], { ids }); for (const id of ids) again({ id, source: `${draft().source}\n// new` });
+  const plan = planInstall({ ids, clients: ['claude'], level: 'user' }); const blocked = plan.checks[1].file; fs.mkdirSync(inHome('checks', blocked));
+  assert.throws(() => applyInstall(plan.plan)); assert.deepEqual(list({ level: 'user' }).checks.map((c) => c.status), ['on', 'on']); assert.equal(load('second').state.stage, 'ready');
+  fs.rmdirSync(inHome('checks', blocked)); install(['claude'], { ids }); install(['claude'], { ids }); assert.equal(fs.readdirSync(inHome('checks')).length, 2);
+});
+
+test('an installation can be repaired without the draft, and a changed script restored', () => {
+  install(['claude']); const { script } = list({ level: 'user' }).checks[0]; fs.rmSync(inHome('drafts'), { recursive: true }); write(claude, {}); fs.appendFileSync(script, ' ');
+  const r = install(['claude']); assert.ok(r.results[0].ok); assert.deepEqual([list({ level: 'user' }).problems, list({ level: 'user' }).checks[0].status], [[], 'on']);
+  fs.appendFileSync(script, ' '); fs.rmSync(inHome('approved'), { recursive: true }); assert.throws(() => install(['claude']), /not on this computer/);
+});
+
+test('a command that the user combined with ours is never changed', () => {
+  for (const [client, file] of [['claude', claude], ['codex', codex]]) {
+    install([client]); const c = json(file); const hook = c.hooks.PreToolUse[0].hooks[0]; hook.command = client === 'claude' ? 'my-audit' : `my-audit; ${hook.command}`; write(file, c); const before = fs.readFileSync(file, 'utf8');
+    assert.throws(() => install([client]), /edited by hand/); assert.throws(() => uninstall(), /edited by hand/); assert.equal(fs.readFileSync(file, 'utf8'), before); write(file, {}); uninstall();
+  }
+});
+
+test('a script in the project that leads outside it is not read', { skip: windows }, () => {
+  const p = tempDir(); const o = { level: 'project', project: p }; again({ id: 'other' }); install(['claude'], { ids: ['other'], ...o }); const { script } = list(o).checks[0];
+  const secret = path.join(h, 'secret.txt'); write(secret, 'SECRETWORD'); fs.rmSync(script); fs.symlinkSync(secret, script); assert.throws(() => planInstall({ ids: ['zsh-glob'], clients: ['claude'], ...o }), /outside the project/);
+});
+
+test('a project keeps the line endings of its scripts, and leaves no folder behind', () => {
+  const p = tempDir(); const o = { level: 'project', project: p }; install(['claude', 'codex'], o); assert.equal(fs.readFileSync(path.join(p, '.mistake-to-hook/.gitattributes'), 'utf8'), '* -text\n');
+  uninstall(o); assert.deepEqual(fs.readdirSync(p), []);
+});
+
+test('the entries cover every tool a check can judge, and project entries run', () => {
+  for (const client of ['claude', 'codex', 'antigravity']) { const { matcher } = entryFor(client, 'user', '/x'); for (const t of TOOLS[client]) { assert.match(t, new RegExp(`^(?:${matcher})$`)); assert.ok(fromTool(client, t, { command: 'x', CommandLine: 'x' }), t); } }
+  const p = tempDir(); spawnSync('git', ['init', '-q', p]); again({ clients: ['claude', 'codex', 'antigravity', 'pi'] }); install(['claude', 'codex', 'antigravity', 'pi'], { level: 'project', project: p }); const sub = path.join(p, 'sub'); fs.mkdirSync(sub);
+  const run1 = (client, command, args, cwd, shell) => { const r = spawnSync(command, args, { input: JSON.stringify(hookInput(client, 'ls nothing-here*', p)), encoding: 'utf8', cwd, shell, env: { ...process.env, SHELL: '/bin/zsh', PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH}` } }); assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout || '{}'); };
+  const hook = (client) => { const d = json(configFile(client, 'project', p)); return (client === 'antigravity' ? d['mistake-to-hook'] : d.hooks).PreToolUse[0].hooks[0]; };
+  const c = hook('claude'); assert.equal(run1('claude', c.command, c.args.map((a) => a.replace('${CLAUDE_PROJECT_DIR}', p)), sub).hookSpecificOutput.permissionDecision, 'deny');
+  const x = hook('codex'); assert.equal(run1('codex', windows ? x.commandWindows : x.command, [], windows ? p : sub, true).hookSpecificOutput.permissionDecision, 'deny');
+  assert.ok(['deny', 'allow'].includes(run1('antigravity', hook('antigravity').command, [], p, true).decision));
+});
+
+test('the pi file of a project loads, and a file the user wrote is left alone', async () => {
+  const p = tempDir(); const o = { level: 'project', project: p }; again({ clients: ['pi'] }); install(['pi'], o); const file = configFile('pi', 'project', p);
+  const { default: extension } = await import(pathToFileURL(file)); const on = []; extension({ on: (n) => on.push(n) }); assert.ok(on.includes('tool_call'));
+  const mine = configFile('pi', 'user'); write(mine, '// mine'); assert.throws(() => planInstall({ ids: ['zsh-glob'], clients: ['pi'], level: 'user' }), /not created by/); assert.equal(fs.readFileSync(mine, 'utf8'), '// mine');
 });

@@ -4,7 +4,10 @@ import { inHome, readJson, safeId } from './store.mjs';
 export const replayFile = (id) => inHome('drafts', safeId(id), 'replay.json');
 export const readReplay = (id) => readJson(replayFile(id));
 
-/** Final numbers, using the reviewer's judgement for hits outside the known list. */
+/**
+ * Final numbers, using the reviewer's judgement for hits outside the known list.
+ * A known occurrence where the script failed counts as missed and as an error.
+ */
 export function tally(id, judged = {}, r = readReplay(id)) {
   const count = (v) => r.pending.filter((p) => String(judged[p.ref] ?? 'unknown').toLowerCase() === v).length;
   const correct = count('correct'); const wrong = count('false');

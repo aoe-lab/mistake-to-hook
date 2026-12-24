@@ -21,7 +21,7 @@ export function claudeSession(h, name, project, steps, version) {
   });
   return write(path.join(h, '.claude/projects', project.replace(/[^a-z0-9]/gi, '-'), `${name}.jsonl`), lines);
 }
-export const codexSession = (h, name, cwd, payloads) => write(path.join(h, '.codex/sessions/2026/12/22', `rollout-${name}.jsonl`), [{ timestamp: iso(), type: 'session_meta', payload: { id: name, cwd } }, ...payloads.map((payload) => ({ timestamp: iso(), type: 'response_item', payload }))]);
+export const codexSession = (h, name, cwd, payloads, version) => write(path.join(h, '.codex/sessions/2026/12/22', `rollout-${name}.jsonl`), [{ timestamp: iso(), type: 'session_meta', payload: { id: name, cwd, cli_version: version } }, ...payloads.map((payload) => ({ timestamp: iso(), type: 'response_item', payload }))]);
 export const piSession = (h, name, cwd, messages) => write(path.join(h, '.pi/agent/sessions/x', `${name}.jsonl`), [{ type: 'session', version: 3, id: name, timestamp: iso(), cwd }, ...messages.map((message) => ({ type: 'message', id: `m${++ids}`, timestamp: iso(), message }))]);
 export const agySession = (h, name, steps) => write(path.join(h, '.gemini/antigravity-cli/brain', name, '.system_generated/logs/transcript.jsonl'), steps.map((s, i) => ({ step_index: i, status: 'DONE', created_at: iso(), ...s })));
 export const rawFile = write;

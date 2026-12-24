@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { replay, tally } from '../skills/mistake-to-hook/scripts/lib/replay.mjs';
+import { replay } from '../skills/mistake-to-hook/scripts/lib/replay.mjs';
+import { tally } from '../skills/mistake-to-hook/scripts/lib/tally.mjs';
+import { reviewMaterial } from '../skills/mistake-to-hook/scripts/lib/material.mjs';
 import { load } from '../skills/mistake-to-hook/scripts/lib/review-state.mjs';
 import { scoped } from '../skills/mistake-to-hook/scripts/lib/run.mjs';
-import { agreedRun, draft, makeSafe } from './helpers/drafts.mjs';
+import { agreedRun, draft, makeSafe, PASS, review } from './helpers/drafts.mjs';
 import { tempDir } from './helpers/install.mjs';
 import { claudeSession, home, noMatch } from './helpers/sessions.mjs';
 
@@ -71,4 +73,25 @@ test('an error followed by a successful command still counts as an occurrence', 
   const h = home(); claudeSession(h, 's1', '/p', ['x', { ...noMatch('q*'), cmd: 'ls q*; echo done', fail: false }]);
   const run = await agreedRun(h); makeSafe(draft(), run); const r = replay('zsh-glob');
   assert.deepEqual([r.correct.length, r.pending.length], [1, 0]);
+});
+
+test('a crash on a known occurrence is a miss, and the review cannot pass without a reason', async () => {
+  const { r, id } = await setup([noMatch('a*')], { source: "function check(op) { if (op.command === 'ls a*') throw new Error('boom'); return op.command === 'x' ? 'x' : null; }", examples: ex('x', 'ls') });
+  assert.deepEqual([r.missed.length, r.errors.length, tally(id).missed, tally(id).errors], [1, 1, 1, 1]);
+  const s = review(id, 'effect'); assert.equal(s.stage, 'draft'); assert.match(s.history.at(-1).reasons[0], /missed/);
+});
+
+test('the reviewer sees the new text of an edit, and its judgement reaches the final numbers', async () => {
+  const text = 'let q: any = 1'; const source = "function check(op) { return op.files.some((f) => /: any/.test(f.text)) ? 'x' : null; }"; const edit = (t) => ({ client: 'claude', type: 'edit', files: [{ path: 'a.ts', text: t }] });
+  const over = { types: ['edit'], errorPattern: null, source, examples: [{ expect: 'hit', op: edit(': any') }, { expect: 'pass', op: edit('') }] };
+  const { r, id } = await setup([{ edit: '/p/a.ts', text }, { edit: '/p/b.ts', text }], over); const [a, b] = r.pending.map((p) => p.ref);
+  const fs2 = fs.readFileSync(reviewMaterial(id, 'effect'), 'utf8'); assert.match(fs2, /let q: any = 1/); assert.ok(fs2.includes(`"ref":"${a}"`));
+  const verdict = { ...PASS, judged: { [a]: 'correct', [b]: 'false' } };
+  assert.match(review(id, 'effect', verdict).history.at(-1).reasons[0], /falseReason/);
+  makeSafe(draft(over), load(id).meta.run); replay(id);
+  assert.deepEqual((({ correct, false: wrong }) => [correct, wrong])(review(id, 'effect', { ...verdict, falseReason: 'rare' }).tally), [1, 1]);
+});
+
+test('a masked secret does not look like a pattern', async () => {
+  const { r } = await setup([{ cmd: 'tool --token abcdef' }, noMatch('q*')]); assert.deepEqual([r.normal, r.undetermined.length, r.correct.length], [1, 0, 1]);
 });

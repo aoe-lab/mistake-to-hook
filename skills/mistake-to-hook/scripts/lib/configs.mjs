@@ -2,10 +2,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { TOOLS } from '../runtime/operation.mjs';
 
 export const TIMEOUT_SECONDS = 10;
 const NAME = 'mistake-to-hook';
-const MATCHERS = { claude: 'Bash|PowerShell|Write|Edit|NotebookEdit', codex: '^(Bash|apply_patch)$', antigravity: '^(run_command|write_file|edit_file)$' };
+const MATCHERS = { claude: TOOLS.claude.join('|'), codex: `^(${TOOLS.codex.join('|')})$`, antigravity: `^(${TOOLS.antigravity.join('|')})$` };
 const PI_MARK = '// Added by Mistake to Hook.';
 const windows = process.platform === 'win32';
 
@@ -55,14 +56,25 @@ const print = (data, before) => {
   const text = JSON.stringify(data, null, indent) + (before === null || before.endsWith('\n') ? '\n' : '');
   return before?.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text;
 };
-/** Position of our handler as [group, handler], or null. Other handlers in the same group belong to the user. */
+/**
+ * Position of our handler as [group, handler], or null. Other handlers in the same group belong to the user.
+ * A command that runs our script together with something else was changed by the user, so nothing touches it.
+ */
 function locate(list, dir) {
+  if (list.some((g) => isObject(g) && Array.isArray(g.hooks) && g.hooks.some((x) => mentionsOurs(x, dir) && !isOurs(x, dir)))) throw new Error('a hook entry runs the Mistake to Hook script in a command that was edited by hand, so nothing was changed; restore or remove that entry yourself, then try again');
   for (const [g, group] of list.entries()) { const h = isObject(group) && Array.isArray(group.hooks) ? group.hooks.findIndex((x) => isOurs(x, dir)) : -1; if (h >= 0) return [g, h]; }
   return null;
 }
+const slashes = (v) => String(v ?? '').replace(/\\+/g, '/');
+function mentionsOurs(h, dir) {
+  const text = [h?.command, ...(Array.isArray(h?.args) ? h.args : [])].map(slashes).join(' ');
+  return text.includes('.mistake-to-hook/runtime/hook.mjs') || text.includes(`${slashes(dir)}/runtime/hook.mjs`);
+}
+/** Whether the handler has exactly the form entryFor() writes. The Node.js path may be another one. */
 function isOurs(h, dir) {
-  const text = [h?.command, ...(Array.isArray(h?.args) ? h.args : [])].join(' ').replace(/\\+/g, '/');
-  return text.includes('.mistake-to-hook/runtime/hook.mjs') || text.includes(`${dir.replace(/\\+/g, '/')}/runtime/hook.mjs`);
+  if (!mentionsOurs(h, dir)) return false;
+  if (Array.isArray(h.args)) return /(?:^|\/)node(?:\.exe)?$/i.test(slashes(h.command)) && h.args.length === 2 && slashes(h.args[0]).endsWith('/runtime/hook.mjs') && h.args[1] === 'claude';
+  return /^(?:node|"[^"]*\/node(?:\.exe)?") (?:"[^"]+\/runtime\/hook\.mjs"|\.mistake-to-hook\/runtime\/hook\.mjs) (?:codex|antigravity)$/i.test(slashes(h.command));
 }
 
 /** Adds our entry last, or updates it in place. Returns whether anything changed. */

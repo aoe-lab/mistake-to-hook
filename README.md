@@ -9,7 +9,7 @@ It works with Claude Code, Codex, Antigravity CLI and pi, on macOS and Windows.
 Two examples:
 
 - `ls foo*` in zsh when nothing matches: refused, and the agent is told how to write it.
-- `gh pr merge`: you are asked first, and shown what you last said about merging.
+- `gh pr merge`: you are asked first, and shown what you last said about merging. Codex cannot ask, so it refuses.
 
 ## Quick start
 
@@ -58,9 +58,10 @@ Later, ask it to list, disable or uninstall your hooks.
 |---|---|
 | Read sessions of the last 7 days, remove duplicates, mask secrets | no |
 | Find repeated errors and your corrections | no |
-| Read the selected text and write the report | **yes**, up to 200,000 characters per batch; more only if you ask |
+| Read the selected text and write the report | **yes**, up to 100,000 characters per batch; more only if you ask |
 | Write a small check for each mistake you chose | **yes** |
-| Review the code in a separate session before it runs | **yes** |
+| Have the code reviewed and fix what is found | **yes** |
+| Check in a separate session that the code is safe, before it runs | **yes** |
 | Replay it against past operations, without executing them | no |
 | Review the results in the same separate session | **yes** |
 | Install, and check every later operation | no |
@@ -86,7 +87,7 @@ Checks are plain functions in `~/.mistake-to-hook/checks`, or in the project's `
 
 At project level, every client must also trust the project.
 
-**Not tested with the real program:** Antigravity CLI, and every client on Windows. Support for them follows the documentation. On Linux, the automated tests pass and user-level hooks stop real operations in Claude Code; Codex finds the skill there, but its hooks are not tested on Linux yet.
+**Not tested with the real program:** Antigravity CLI, and every client on Windows. Support for them follows the documentation. On Linux, the automated tests pass and user-level hooks stop real operations in Claude Code; Codex finds the skill there, but its hooks are not tested on Linux yet. Also not confirmed in real sessions: stopping `gh pr merge` in Claude Code and Codex, and loading user-level hooks in Codex and pi.
 
 ## Limits
 

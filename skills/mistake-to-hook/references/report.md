@@ -9,7 +9,7 @@ A mistake goes into the report when either is true:
 
 Decide by meaning. "Don't merge again without my approval" is a correction; "don't show the header on mobile" is a requirement. Merge entries that have the same cause, even when their error texts differ. Count from the operation ids; do not estimate.
 
-A correction is often about an operation further back. If the text says that earlier operations are not shown, look them up with `m2h ops --run <run> --match "<word>"`, or `--session <first characters>`, and read the file it names. Do not report a correction without the operation it is about.
+A correction is often about an operation further back. If the text says that earlier operations are not shown, look them up with `m2h ops --run <run> --session <first characters>`, or with `--match-file <file>` for a word you wrote to a file in the `work` folder, and read the file it names. If it says that more are not shown, go on with `--from`. To see everything stored about an operation, such as the new text of an edit, run `m2h ops --run <run> --op <id>,<id>`. Do not report a correction without the operation it is about.
 
 Entries marked `IGNORED`, and mistakes that mean the same as one in the `ignored` list, go only in the last section.
 
@@ -21,7 +21,7 @@ Suggest "skip" when the command fails by itself, a retry fixes it, and nothing e
 
 ## Does it still happen?
 
-For each mistake a hook can stop, run `m2h seen --run <run> --op <id>,<id>… --match "<fixed part of the command>"` with all its operation ids, for example `--match "pkill -f"`. It shows, by client, the last day and client version with the mistake, and how many similar operations ran on newer versions without it.
+For each mistake a hook can stop, write the fixed part of the command or edit, such as `pkill -f`, to a file in the `work` folder and run `m2h seen --run <run> --op <id>,<id>… --match-file <file>` with all its operation ids. It shows, by client, the last day and client version with the mistake, and how many similar operations ran on newer versions without it.
 
 If `maybeFixed` is true, an update of the client may already have fixed it. Look for it in the client's official release notes if you can go online. Search for general words only, never for text from a session. Then say in the report: the version it was last seen on, the version in use now, and the release note with its link, or that you found none. Recommend "skip", unless a hook still prevents some other harm, and name that harm.
 

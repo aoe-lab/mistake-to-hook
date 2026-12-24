@@ -13,14 +13,13 @@ export function splitSource(source) {
   let i = 0;
   const literal = (end, open, close) => { literals.push(src.slice(i + open.length, end)); code += `${open}${close}`; i = Math.min(end + close.length, src.length); };
   const template = () => { // at the character after "`" or after "}" that closes a substitution
-    let start = i;
+    const start = i;
     while (i < src.length) {
       if (src[i] === '\\') { i += 2; continue; }
       if (src[i] === '`') { literals.push(src.slice(start, i)); code += '`'; i++; return; }
       if (src.startsWith('${', i)) { literals.push(src.slice(start, i)); code += '${'; i += 2; templates.push(0); return; }
       i++;
     }
-    start = i;
   };
   while (i < src.length) {
     const c = src[i];
