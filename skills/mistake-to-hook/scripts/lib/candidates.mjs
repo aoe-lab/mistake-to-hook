@@ -10,6 +10,7 @@ const OPS_PER_TURN = 3;
 const OPS_BEFORE_CORRECTION = 15;
 const OVERLAP_TURNS = 4;
 const TURNS_PER_PART = 40;
+const PART_LIMIT = BATCH_LIMIT / 2; // with the shared turns, a part always fits into one batch
 export const CUES = /不要|别再|不能|不对|错了|搞错|为什么又|怎么又|说过|禁止|以后|没让|谁让|不应该|重新|撤销|\b(?:no|don'?t|stop|wrong|never|again|instead|why did|shouldn'?t|revert|undo|not what|told you|always)\b/i;
 
 const cut = (t, n) => { const s = t.replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n)}…` : s; };
@@ -32,7 +33,7 @@ export function errorGroups(ops) {
 }
 
 /** One line for an operation. An edit shows the start of its new text. */
-const line = (o, n) => (o.type === 'edit' ? `edit ${o.files.map((f) => `${f.path}${f.text ? ` => ${cut(f.text, Math.floor(n / 2))}` : ''}`).join(', ')}` : cut(o.command, n));
+const line = (o, n) => (o.type === 'edit' ? cut(`edit ${o.files.map((f) => `${f.path}${f.text ? ` => ${cut(f.text, Math.floor(n / 2))}` : ''}`).join(', ')}`, n * 2) : cut(o.command, n));
 
 /** Splits each session into parts of consecutive turns; neighbouring parts share a few turns. */
 function conversationParts({ ops, messages }) {
@@ -46,9 +47,12 @@ function conversationParts({ ops, messages }) {
     s.items.sort((a, b) => a.time - b.time || a.line - b.line || (a.op ? -1 : 1)); // subagents write to files of their own, so lines of one session can overlap
     const turns = []; let before = [];
     for (const i of s.items) { if (i.op) before.push(i.op); else { turns.push({ before, message: i.message }); before = []; } }
-    for (let i = 0; i < turns.length; i += TURNS_PER_PART) {
-      const own = turns.slice(i, i + TURNS_PER_PART); const shared = turns.slice(Math.max(0, i - OVERLAP_TURNS), i);
-      const text = [`## ${s.client} | ${s.project} | session ${s.session.slice(0, 8)}`, ...[...shared, ...own].flatMap((t) => { const shown = t.before.slice(CUES.test(t.message.text) ? -OPS_BEFORE_CORRECTION : -OPS_PER_TURN); const hidden = t.before.length - shown.length; return [...(hidden ? [`(${hidden} earlier operations not shown)`] : []), ...shown.map((o) => `[${o.ref}${o.ok === false ? ' failed' : ''}] ${line(o, 160)}`), `USER: ${t.message.text}`]; })].join('\n');
+    const shownTurns = turns.map((t) => { const shown = t.before.slice(CUES.test(t.message.text) ? -OPS_BEFORE_CORRECTION : -OPS_PER_TURN); const hidden = t.before.length - shown.length; return [...(hidden ? [`(${hidden} earlier operations not shown)`] : []), ...shown.map((o) => `[${o.ref}${o.ok === false ? ' failed' : ''}] ${line(o, 160)}`), `USER: ${t.message.text}`].join('\n'); });
+    for (let i = 0, end; i < turns.length; i = end) {
+      let size = 0; end = i;
+      while (end < turns.length && end - i < TURNS_PER_PART && (end === i || size + shownTurns[end].length < PART_LIMIT)) size += shownTurns[end++].length + 1;
+      const own = turns.slice(i, end);
+      const text = [`## ${s.client} | ${s.project} | session ${s.session.slice(0, 8)}`, ...shownTurns.slice(Math.max(0, i - OVERLAP_TURNS), end)].join('\n');
       parts.push({ text, messages: own.length, cues: own.filter((t) => CUES.test(t.message.text)).length });
     }
   }

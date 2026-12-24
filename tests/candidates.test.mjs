@@ -144,3 +144,27 @@ test('many kinds of errors do not push the conversations out of the first batch'
   const b = buildBatches(scoped(await agreedRun(h))); const views = b.map((_, i) => renderBatch(b, i + 1));
   assert.match(views[0].text, /stop doing that/); assert.ok(views.every((v) => v.characters <= BATCH_LIMIT)); assert.equal(views.map((v) => v.text.match(/key: shell:error in/g)?.length ?? 0).reduce((x, y) => x + y), 300);
 });
+
+test('long conversations are split, never cut', async () => {
+  const h = home(); const steps = Array.from({ length: 60 }, (_, i) => [...Array.from({ length: 15 }, (_, j) => (j % 5 ? { cmd: `run ${'x'.repeat(200)}` } : { edit: `/p/${'d'.repeat(900)}`, text: 'y'.repeat(900) })), `stop M${i}M ${'word '.repeat(180)}`]).flat();
+  claudeSession(h, 's1', '/p', steps); const b = buildBatches(scoped(await agreedRun(h))); const views = b.map((_, i) => renderBatch(b, i + 1));
+  for (let i = 0; i < 60; i++) assert.ok(views.some((v) => v.text.includes(`M${i}M`)), `message ${i}`);
+  assert.ok(views.every((v) => v.text.length <= BATCH_LIMIT)); assert.equal(views[0].totalMessages, 60);
+});
+
+test('a message without a folder goes with every folder its session worked in', async () => {
+  const h = home(); const run1 = (c, Cwd) => ({ type: 'PLANNER_RESPONSE', source: 'MODEL', tool_calls: [{ name: 'run_command', args: { CommandLine: c, Cwd } }] });
+  agySession(h, 'c1', [{ type: 'USER_INPUT', source: 'USER_EXPLICIT', content: 'SECRETWORD' }, run1('ls', '/tmp'), run1('make', '/work/secret')]); claudeSession(h, 's1', '/a', ['x']);
+  assert.doesNotMatch(allText(await agreedRun(h, { excludeProjects: ['/work/secret'] })).join(), /SECRETWORD/);
+});
+
+test('a client without a matching occurrence gets no answer', () => {
+  const op = (client, command) => ({ client, session: 's', type: 'shell', command, files: [], ok: false, output: '', time: 1, version: '1.0.0' }); const hits = [op('claude', 'pkill -f x'), op('codex', 'other')];
+  assert.deepEqual(seen(historyOf(hits), hits, 'pkill').map((s) => [s.client, s.maybeFixed]), [['claude', false], ['codex', null]]);
+});
+
+test('old working files are deleted by the next scan', async () => {
+  const fs = await import('node:fs'); const path = await import('node:path'); const h = home(); claudeSession(h, 's1', '/p', ['x']); await agreedRun(h); const work = path.join(process.env.MISTAKE_TO_HOOK_HOME, 'work'); fs.mkdirSync(work, { recursive: true });
+  for (const [n, days] of [['old', 8], ['new', 1]]) { fs.writeFileSync(path.join(work, n), 'x'); const t = new Date(Date.now() - days * 86400000); fs.utimesSync(path.join(work, n), t, t); }
+  await createRun({ days: 7, home: h, env: {} }); assert.deepEqual(fs.readdirSync(work), ['new']);
+});

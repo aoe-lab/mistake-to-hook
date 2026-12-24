@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { beforeEach, test } from 'node:test';
 import { applyInstall, applyUninstall, list, planInstall, planUninstall, setEnabled } from '../skills/mistake-to-hook/scripts/lib/install.mjs';
-import { configFile, entryFor } from '../skills/mistake-to-hook/scripts/lib/configs.mjs';
+import { configFile, entryFor, hasEntry } from '../skills/mistake-to-hook/scripts/lib/configs.mjs';
 import { fromTool, TOOLS } from '../skills/mistake-to-hook/scripts/runtime/operation.mjs';
 import { runChecks } from '../skills/mistake-to-hook/scripts/runtime/engine.mjs';
 import { load } from '../skills/mistake-to-hook/scripts/lib/review-state.mjs';
@@ -184,4 +184,21 @@ test('the pi file of a project loads, and a file the user wrote is left alone', 
   const p = tempDir(); const o = { level: 'project', project: p }; again({ clients: ['pi'] }); install(['pi'], o); const file = configFile('pi', 'project', p);
   const { default: extension } = await import(pathToFileURL(file)); const on = []; extension({ on: (n) => on.push(n) }); assert.ok(on.includes('tool_call'));
   const mine = configFile('pi', 'user'); write(mine, '// mine'); assert.throws(() => planInstall({ ids: ['zsh-glob'], clients: ['pi'], level: 'user' }), /not created by/); assert.equal(fs.readFileSync(mine, 'utf8'), '// mine');
+});
+
+test('a client that loses its last check loses its entry in the same step', () => {
+  again({ mode: 'note' }); write(codex, { hooks: { PreToolUse: [userHook(1)] } }); install(['claude', 'codex']); again({ mode: 'deny' });
+  const plan = planInstall({ ids: ['zsh-glob'], clients: ['claude'], level: 'user' }); assert.ok(plan.configs.some((c) => c.client === 'codex' && c.removes)); assert.ok(applyInstall(plan.plan).results.every((r) => r.ok));
+  assert.deepEqual(json(codex).hooks.PreToolUse, [userHook(1)]); assert.deepEqual(list({ level: 'user' }).problems, []);
+});
+
+test('an entry is ours whatever the Node.js program is called', () => {
+  for (const node of ['/usr/bin/node-22', '/usr/bin/nodejs', 'C:\\Program Files\\nodejs\\node.exe']) for (const client of ['claude', 'codex']) {
+    const file = client === 'claude' ? claude : codex; const entry = entryFor(client, 'user', inHome(), node); write(file, { hooks: { PreToolUse: [entry] } }); assert.ok(hasEntry(client, fs.readFileSync(file, 'utf8'), inHome(), file), node);
+  }
+});
+
+test('an installation of the previous version is upgraded and removed completely', () => {
+  install(['claude']); const r = json(inHome('registry.json')); const [c] = r.checks; fs.renameSync(inHome('checks', c.file), inHome('checks', 'zsh-glob.js')); delete c.file; write(inHome('registry.json'), r);
+  assert.equal(list({ level: 'user' }).checks[0].status, 'on'); install(['claude']); assert.equal(list({ level: 'user' }).checks[0].status, 'on'); uninstall(); assert.ok(!fs.existsSync(inHome('checks')));
 });

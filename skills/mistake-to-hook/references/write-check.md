@@ -36,7 +36,7 @@ When the script and its examples are written, and before `m2h draft`, have the c
 
 > Review the check scripts in <files>. They run before every operation of an AI coding agent. <write-check.md> describes the interface they use. Only read: do not run the scripts or any command in them, and change nothing. Look for: normal commands that would be refused; common forms of the mistake that would be missed; input that makes the script throw or run long; examples that do not test what they claim; a refusal text that is wrong or does not say what to do instead. Give a concrete command or edit for each problem. Leave out matters of style. Reply with JSON only: [{"file": "…", "problem": "…", "input": "…", "fix": "…"}], or [] if there is nothing to fix.
 
-Check each problem against the script yourself. Fix the real ones and add the reported input to `examples`. If you changed the logic, have the changed scripts reviewed once more, but do not go beyond two rounds. Then record the result in the details file as `codeReview`. If no separate review is possible, use `"by": "none"` with a `reason`; the user will see it.
+Check each problem against the script yourself. Fix what can happen in this user's work, and add the reported input to `examples`. Keep the check small: do not add code for rare forms, but record them with the result `not covered`, so that the user sees them. Only if you changed the logic a lot, have it reviewed once more. Two rounds are the limit. Then record the result in the details file as `codeReview`. If no separate review is possible, use `"by": "none"` with a `reason`; the user will see it.
 
 ## Details file
 

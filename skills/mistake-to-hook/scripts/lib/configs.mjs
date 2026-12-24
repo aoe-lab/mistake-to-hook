@@ -73,8 +73,8 @@ function mentionsOurs(h, dir) {
 /** Whether the handler has exactly the form entryFor() writes. The Node.js path may be another one. */
 function isOurs(h, dir) {
   if (!mentionsOurs(h, dir)) return false;
-  if (Array.isArray(h.args)) return /(?:^|\/)node(?:\.exe)?$/i.test(slashes(h.command)) && h.args.length === 2 && slashes(h.args[0]).endsWith('/runtime/hook.mjs') && h.args[1] === 'claude';
-  return /^(?:node|"[^"]*\/node(?:\.exe)?") (?:"[^"]+\/runtime\/hook\.mjs"|\.mistake-to-hook\/runtime\/hook\.mjs) (?:codex|antigravity)$/i.test(slashes(h.command));
+  if (Array.isArray(h.args)) return /(?:^|\/)node[\w.-]*$/i.test(slashes(h.command)) && h.args.length === 2 && slashes(h.args[0]).endsWith('/runtime/hook.mjs') && h.args[1] === 'claude';
+  return /^(?:node|"[^"]*\/node[\w.-]*") (?:"[^"]+\/runtime\/hook\.mjs"|\.mistake-to-hook\/runtime\/hook\.mjs) (?:codex|antigravity)$/i.test(slashes(h.command));
 }
 
 /** Adds our entry last, or updates it in place. Returns whether anything changed. */

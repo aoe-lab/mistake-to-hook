@@ -124,8 +124,8 @@ function parse(src, start, startFolder, inside) {
     if (c === '$' && /[\w({@*#?!$'"]/.test(src[i + 1] ?? '')) { if (src[i + 1] === "'") ansiQuote(); else if (src[i + 1] === '"') i++; else dollar(); continue; }
     if (c === '`') { backquote(); continue; }
     if (c === '#' && !word) { const end = src.indexOf('\n', i); i = end < 0 ? src.length : end; continue; }
-    const here = c === '<' && /^<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|((?:\\[^\n]|[^\s\\'"`&|;<>()])+))/.exec(src.slice(i, i + 200));
-    if (here) { endWord(); heredocs.push({ tag: here[2] ?? here[3] ?? here[4].replace(/\\(.)/g, '$1'), strip: here[1] === '-' }); i += here[0].length; continue; }
+    const here = c === '<' && /^<<(-?)[ \t]*((?:'[^'\n]*'|"[^"\n]*"|\\[^\n]|[^\s\\'"`&|;<>()])+)/.exec(src.slice(i, i + 200));
+    if (here) { endWord(); heredocs.push({ tag: here[2].replace(/'([^']*)'|"([^"]*)"|\\(.)/g, '$1$2$3'), strip: here[1] === '-' }); i += here[0].length; continue; }
     if ((c === '<' || c === '>') && src[i + 1] === '(') { ensure().dynamic = true; nested(i + 2); continue; }
     const redirect = !word || /^\d+$/.test(word.value) || c === '<' || c === '>' ? REDIRECT.exec(src.slice(i, i + 8)) : null;
     if (redirect) {

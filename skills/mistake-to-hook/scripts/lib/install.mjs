@@ -124,19 +124,28 @@ export function planInstall({ ids, clients, level, project }) {
     }
     const old = registry.checks.find((c) => c.id === id);
     if (from === 'installed') warnings.push(`"${meta.title}" has no reviewed draft here; this repairs the version that is already installed`);
-    if (old && behaviour(old) !== behaviour(itemOf(id, meta))) {
+    const changed = Boolean(old) && behaviour(old) !== behaviour(itemOf(id, meta));
+    if (changed) {
       warnings.push(`this replaces the installed check "${old.title}"`);
       const lost = old.clients.filter((c) => !used.includes(c));
       if (lost.length) warnings.push(`"${old.title}" stops working in ${lost.join(', ')}; choose these clients too to keep it there`);
     }
     if (old?.enabled === false) warnings.push(`"${old.title}" is turned off and stays off until you enable it`);
-    return { id, title: meta.title, mode: meta.mode, clients: used, hash, from, file: itemOf(id, meta).file, source };
+    return { id, title: meta.title, mode: meta.mode, clients: used, hash, from, changed, file: itemOf(id, meta).file, source };
   });
   contained(at, checks.map((c) => c.file));
   const targets = clients.filter((c) => checks.some((k) => k.clients.includes(c))).map((c) => {
     const t = target(c, at); const entry = entryFor(c, level, at.dir); const { text } = addEntry(c, t.before, entry, at.dir, t.file);
     return { client: c, file: t.file, real: t.real, digest: t.digest, entry, action: t.before === null ? 'create' : text === t.before ? 'keep' : 'modify' };
   });
+  // A client that no check uses after this installation loses its entry.
+  const after = new Set([...registry.checks.filter((c) => !ids.includes(c.id)).flatMap((c) => c.clients), ...checks.flatMap((c) => { const old = registry.checks.find((k) => k.id === c.id); return [...c.clients, ...(old && !c.changed ? old.clients : [])]; })]);
+  for (const c of CLIENTS) if (!after.has(c) && registry.checks.some((k) => k.clients.includes(c))) {
+    const t = target(c, at); const r = removeEntry(c, t.before, at.dir, t.file, records()[recordKey(at.dir, c)]?.created);
+    if (!r.found) continue;
+    targets.push({ client: c, file: t.file, real: t.real, digest: t.digest, removes: true, action: r.text === null ? 'delete' : 'modify' });
+    warnings.push(`no check is left for ${c}, so its entry is removed${c === 'codex' && r.shifted ? `. ${MOVED}` : ''}`);
+  }
   const files = [path.join(at.dir, 'registry.json'), ...(level === 'project' ? [path.join(at.dir, '.gitattributes')] : []), ...checks.map((c) => path.join(at.dir, 'checks', c.file)), ...runtimeFiles().map((f) => path.join(at.dir, 'runtime', f))];
   if (level === 'user' && clients.includes('antigravity')) warnings.push('Antigravity shares user-level hooks between its CLI, IDE and desktop app, so the check applies to all three.');
   if (level === 'project') warnings.push('Once .mistake-to-hook/ is committed, everyone who trusts this project runs its code on their computer. The recorded SHA-256 does not mean they approved it. Review changes to that folder as executable code.');
@@ -171,7 +180,7 @@ export function applyInstall(planId) {
   if (plan.level === 'project') put(plan, path.join(plan.dir, '.gitattributes'), ATTRIBUTES);
   for (const v of versions) { writeFile(approvedFile(v.sha256 ?? sha256(v.source)), v.source); put(plan, path.join(plan.dir, 'checks', itemOf(v.id, v).file), v.source); }
   for (const f of runtimeFiles()) put(plan, path.join(plan.dir, 'runtime', f), fs.readFileSync(path.join(RUNTIME, f), 'utf8'));
-  const results = plan.targets.map((t) => {
+  const results = plan.targets.filter((t) => !t.removes).map((t) => {
     try {
       const now = same(t, plan); const { text, created } = addEntry(t.client, now.before, t.entry, plan.dir, t.file);
       const saved = text === now.before ? null : backup(now);
@@ -198,15 +207,29 @@ export function applyInstall(planId) {
   if (registry.checks.length) putRegistry(plan, registry);
   // A session that read the old registry a moment ago may still need the scripts it names.
   dropScripts(plan, [...before.checks, ...registry.checks]);
+  for (const t of plan.targets) if (t.removes && !registry.checks.some((c) => c.clients.includes(t.client))) results.push(takeEntry(t, plan));
   if (!registry.checks.length) removeFiles(plan);
   for (const v of fromDrafts) setStage(v.id, 'installed', v.hash);
   return { results, installed: registry.checks.map((c) => ({ id: c.id, clients: c.clients })) };
 }
 
+const MOVED = 'Codex hooks listed after this entry move up by one. Codex may ask you to trust them again in /hooks, and they do not run until then.';
+
+/** Removes our entry from one client's configuration. */
+function takeEntry(t, plan) {
+  try {
+    const now = same(t, plan); const all = records(); const key = recordKey(plan.dir, t.client);
+    const r = removeEntry(t.client, now.before, plan.dir, t.file, all[key]?.created); const saved = backup(now);
+    if (r.text === null) { fs.rmSync(now.real); const dir = path.dirname(now.real); if (all[key]?.created.includes('folder') && !fs.readdirSync(dir).length) fs.rmdirSync(dir); } else writeFile(now.real, r.text);
+    delete all[key]; writeJson(inHome('installed.json'), all);
+    return { client: t.client, ok: true, removed: true, file: t.file, backup: saved };
+  } catch (e) { return { client: t.client, ok: false, file: t.file, error: e.message }; }
+}
+
 /** Deletes script versions that no listed check uses. Only names this project gives are touched. */
-function dropScripts(at, checks) {
+function dropScripts(at, checks, ids = checks.map((c) => c.id)) {
   const dir = path.join(at.dir, 'checks'); const used = new Set(checks.map(scriptFile));
-  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if ((/^[a-z0-9][a-z0-9-]{0,60}\.[0-9a-f]{12}\.js$/.test(f) || checks.some((c) => f === `${c.id}.js`)) && !used.has(f)) fs.rmSync(path.join(dir, f), { force: true });
+  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if ((/^[a-z0-9][a-z0-9-]{0,60}\.[0-9a-f]{12}\.js$/.test(f) || ids.some((i) => f === `${i}.js`)) && !used.has(f)) fs.rmSync(path.join(dir, f), { force: true });
 }
 
 export function planUninstall({ ids, level, project }) {
@@ -223,7 +246,7 @@ export function planUninstall({ ids, level, project }) {
       warnings.push(`${c} was not checked: ${e.message}`); return [];
     }
     if (!r.found) return [];
-    if (c === 'codex' && r.shifted) warnings.push('Codex hooks listed after this entry move up by one. Codex may ask you to trust them again in /hooks, and they do not run until then.');
+    if (c === 'codex' && r.shifted) warnings.push(MOVED);
     return [{ client: c, file: t.file, real: t.real, digest: t.digest, action: r.text === null ? 'delete' : 'modify' }];
   });
   const plan = savePlan({ kind: 'uninstall', ...at, ids: chosen, targets, registry: registryDigest(at.dir), warnings });
@@ -234,15 +257,7 @@ export function applyUninstall(planId) {
   const plan = takePlan(planId, 'uninstall');
   contained(plan, loadRegistry(plan.dir).checks.map(scriptFile));
   unchanged(plan);
-  const results = plan.targets.map((t) => {
-    try {
-      const now = same(t, plan); const all = records(); const key = recordKey(plan.dir, t.client);
-      const r = removeEntry(t.client, now.before, plan.dir, t.file, all[key]?.created); const saved = backup(now);
-      if (r.text === null) { fs.rmSync(now.real); const dir = path.dirname(now.real); if (all[key]?.created.includes('folder') && !fs.readdirSync(dir).length) fs.rmdirSync(dir); } else writeFile(now.real, r.text);
-      delete all[key]; writeJson(inHome('installed.json'), all);
-      return { client: t.client, ok: true, file: t.file, backup: saved };
-    } catch (e) { return { client: t.client, ok: false, file: t.file, error: e.message }; }
-  });
+  const results = plan.targets.map((t) => takeEntry(t, plan));
   const failed = results.filter((r) => !r.ok).map((r) => r.client);
   const registry = loadRegistry(plan.dir);
   // Where an entry could not be removed, the check stays installed, so the same uninstall can be repeated.
@@ -250,7 +265,7 @@ export function applyUninstall(planId) {
   registry.checks = registry.checks.flatMap((c) => { if (!plan.ids.includes(c.id)) return [c]; const clients = c.clients.filter((k) => failed.includes(k)); return clients.length ? [{ ...c, clients }] : []; });
   if (registry.checks.length || failed.length) putRegistry(plan, registry);
   for (const c of removed) if (!registry.checks.some((k) => k.id === c.id)) fs.rmSync(path.join(plan.dir, 'checks', scriptFile(c)), { force: true });
-  dropScripts(plan, registry.checks);
+  dropScripts(plan, registry.checks, removed.map((c) => c.id));
   if (!registry.checks.length && !failed.length) removeFiles(plan);
   return { results, warnings: plan.warnings };
 }

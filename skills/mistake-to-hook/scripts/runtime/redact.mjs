@@ -3,8 +3,10 @@ const MASK = '__REDACTED__'; // means nothing to a shell, so a masked command ca
 const NAMES = 'password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|[_-]pass(?![a-z])|[_-]pwd(?![a-z])';
 // A value: \"escaped quotes\", "double", 'single', or up to the next separator. A comma ends it only before a space or a quote.
 const QUOTED = String.raw`"(?:[^"\\\n]|\\.)*"|'[^'\n]*'`;
-const VALUE = String.raw`(?:\\+"[^"\\\n]*|${QUOTED}|(?:[^\s"',;&)}\\]|,(?=[^\s"'])|\\[^\w\s"'\\]|\\ )+)`;
-const ARGUMENT = String.raw`(?:${QUOTED}|[^\s"';&|]*:(?:${QUOTED})|[^\s"']+)`;
+// abc'def': more quoted text without a space belongs to the same word. With a space, the quote more likely closes an outer one.
+const PIECE = String.raw`"[\w$][^"\s]*"|'[\w$][^'\s]*'`;
+const VALUE = String.raw`(?:\\+"[^"\\\n]*|${QUOTED}|(?:[^\s"',;&)}\\]|,(?=[^\s"'])|\\[^\w\s"'\\]|\\ )+(?:${PIECE})*)`;
+const ARGUMENT = String.raw`(?:${QUOTED}|[^\s"']+)(?:${PIECE}|(?<=:)(?:${QUOTED})|(?<=["'])[^\s"';&|)]+)*`;
 // The start of a curl command: quoted text, continued lines and escaped characters belong to it.
 const CURL = String.raw`\b(?:curl|wget)\b(?:\\\r?\n|\\.|${QUOTED}|[^\n|;&"'\\]){0,500}?`;
 const RULES = [
@@ -13,14 +15,14 @@ const RULES = [
   // A header inside quotes is masked up to the closing quote, a header line up to its end, anything else up to a space.
   [/((["'])authorization\s*:\s*)((?:bearer|basic|token|digest)\s+)?(?:(?!\2)[^\n])+/gi, `$1$3${MASK}`],
   [/^([<>*\s]{0,10}authorization\s*:\s*)((?:bearer|basic|token|digest)\s+)?[^\n]+/gim, `$1$2${MASK}`],
-  [/\b(authorization\\*["'`]?\s*(?::=|=>|[:=])\s*\\*(["'`]))((?:bearer|basic|token|digest)\s+)?(?:(?!\2)[^\n\\])+/gi, `$1$3${MASK}`],
+  [/\b(authorization\\*["'`]?\s*(?::=|=>|[:=]|(?<=["'`])\s*,)\s*\\*(["'`]))((?:bearer|basic|token|digest)\s+)?(?:(?!\2)[^\n\\])+/gi, `$1$3${MASK}`],
   [/\b(authorization\s*[:=]\s*)((?:bearer|basic|token|digest)\s+)?[^\s"';&|[]+/gi, `$1$2${MASK}`],
   [/\b(bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi, `$1${MASK}`],
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, MASK],
   [/\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}|\bglpat-[\w-]{16,}|\bnpm_[A-Za-z0-9]{20,}|\bxox[a-z]-[\w-]{10,}|\bAKIA[A-Z0-9]{12,}|\bAIza[\w-]{30,}/g, MASK],
   [new RegExp(String.raw`((?:^|[\s"'{,;(&?\\=/:])[\w.-]{0,200}(?:${NAMES})[\w-]{0,200}\\*["']?\s*(?::=|=>|={1,3}|:)\s*)${VALUE}`, 'gim'), `$1${MASK}`],
   [new RegExp(String.raw`(\s--?[\w-]{0,100}(?:password|passwd|passphrase|token|secret|api-key|access-key)(?:[ \t]+|=))${ARGUMENT}`, 'gi'), `$1${MASK}`],
-  [new RegExp(String.raw`(${CURL}\s(?:-[#0-9afgiIjklLnNqsSvZ]*[uU]|--(?:proxy-)?user)(?:[ \t=]|\\\r?\n)*)${ARGUMENT}`, 'g'), `$1${MASK}`],
+  [new RegExp(String.raw`(${CURL}\s(?:-[#0-9aBfgGiIjJklLMnNOpqRsSvZ]*[uU]|--(?:proxy-)?user)(?:[ \t=]|\\\r?\n)*)${ARGUMENT}`, 'g'), `$1${MASK}`],
   [new RegExp(String.raw`(\bsshpass[ \t]+-p[ \t]*|(?:^|[\n;&|]|\bsudo)[ \t]*mysql(?:dump|admin)?[ \t][^\n|;&]{0,500}?(?<=\s)-p)${ARGUMENT}`, 'g'), `$1${MASK}`],
 ];
 

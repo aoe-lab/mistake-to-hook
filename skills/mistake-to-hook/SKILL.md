@@ -67,7 +67,7 @@ For each level and project, run `m2h install --check <id> [--check <id>]… --cl
 
 ## 7. Confirm — third stop
 
-For every check run `m2h show --check <id>` and show the user:
+For every check run `m2h show --check <id>` and show the user the list below. If the plan says `"from": "installed"`, it repairs a version that was approved before: do not run `show`, which would show another draft. Show the code from the plan and say that nothing new was reviewed.
 
 - the complete code;
 - caught, wrongly stopped, missed, undetermined and script error counts, and "estimated" when `estimated` is true. Say how many past occurrences the check was written from, and that the counts come from the same history, so they do not promise the same rate for new forms;

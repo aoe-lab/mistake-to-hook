@@ -30,9 +30,10 @@ export function seen({ byClient, order }, hits, match = '') {
   return [...new Set(hits.map((o) => o.client))].map((client) => {
     const own = hits.filter((o) => o.client === client); const all = byClient.get(client) ?? [];
     const failed = own.filter((o) => o.ok === false);
-    const harm = failed.length ? own.filter((o) => o.ok !== true) : own;
+    const harm = (failed.length ? own.filter((o) => o.ok !== true) : own).filter((o) => contains(o, word)); // only what the comparison below can find again
     const types = new Set(own.map((o) => o.type));
     const like = all.filter((o) => types.has(o.type) && (!failed.length || o.ok !== null) && contains(o, word));
+    if (!harm.length) return { client, times: own.length, failed: failed.length, last: null, version: null, newest: newest(all), laterOperations: 0, maybeFixed: null };
     const version = newest(harm); const last = order.get(version);
     const later = version ? like.filter((o) => rank(o) > last) : [];
     const earlier = like.length - later.length;
