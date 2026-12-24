@@ -8,6 +8,7 @@ const fs = await import('node:fs');
 const { CLIENTS, CAN_ASK, CAN_NOTE } = await import('./runtime/adapters.mjs');
 const c = await import('./lib/candidates.mjs');
 const runs = await import('./lib/run.mjs');
+const { seen } = await import('./lib/seen.mjs');
 const state = await import('./lib/review-state.mjs');
 const { scanCheck } = await import('./lib/scan.mjs');
 const { replay } = await import('./lib/replay.mjs');
@@ -18,7 +19,7 @@ const { ensureDir, inHome } = await import('./lib/store.mjs');
 
 const many = { type: 'string', multiple: true, default: [] };
 const one = { type: 'string' };
-const options = { days: one, run: one, batch: one, check: many, client: many, level: one, project: one, stage: one, session: one, file: one, source: one, plan: one, id: one, match: one, 'exclude-client': many, 'exclude-project': many };
+const options = { days: one, run: one, batch: one, check: many, client: many, level: one, project: one, stage: one, session: one, file: one, source: one, plan: one, id: one, match: one, op: many, 'exclude-client': many, 'exclude-project': many };
 const split = (l) => l.flatMap((v) => v.split(',')).map((v) => v.trim()).filter(Boolean);
 
 const commands = {
@@ -27,6 +28,7 @@ const commands = {
   consent: (o) => { const sources = runs.saveConsent(need(o, 'run'), { excludeClients: known(split(o['exclude-client'])), excludeProjects: o['exclude-project'] }); return { sources, leftOut: runs.leftOut(o.run, o['exclude-project']), batches: c.buildBatches(runs.scoped(o.run)).map((b, i) => ({ batch: i + 1, characters: b.characters, messages: b.messages })) }; },
   fragments: (o) => { const n = Number(o.batch ?? 1); const ignored = c.readIgnored(); const { text, ...info } = c.renderBatch(c.buildBatches(runs.scoped(need(o, 'run')), ignored), n, ignored); return { ...info, file: runs.saveBatch(o.run, n, asData(text)) }; },
   ops: (o) => { const { count, text } = c.findOps(runs.scoped(need(o, 'run')), { session: o.session, match: o.match }); return { count, file: runs.saveBatch(o.run, 'lookup', asData(text || '(none)')) }; },
+  seen: (o) => { const { ops } = runs.scoped(need(o, 'run')); const refs = new Set(split(o.op)); if (!refs.size) throw new Error('--op is required'); const hits = ops.filter((x) => refs.has(x.ref)); if (hits.length !== refs.size) throw new Error('some operation ids are not in this run'); return seen(ops, hits, o.match); },
   ignore: (o, [action]) => {
     if (action === 'add') return { id: c.addIgnored(JSON.parse(fs.readFileSync(need(o, 'file'), 'utf8'))) };
     if (action === 'remove') { c.removeIgnored(need(o, 'id')); return { removed: o.id }; }

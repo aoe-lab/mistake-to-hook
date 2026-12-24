@@ -12,7 +12,7 @@ export async function read(file, c) {
   await eachLine(file, c, /"tool_use"|"tool_result"|"type":\s*"user"/, (o, n) => {
     if (o.type !== 'user' && o.type !== 'assistant') return;
     c.known++;
-    const base = { session: o.sessionId ?? session, project: o.cwd ?? '', cwd: o.cwd ?? '', time: timeOf(o.timestamp), line: n };
+    const base = { session: o.sessionId ?? session, project: o.cwd ?? '', cwd: o.cwd ?? '', time: timeOf(o.timestamp), line: n, version: o.version };
     c.start(base.session, base.cwd, base.session === session);
     const text = userText('claude', o);
     if (text) c.addMessage({ ...base, text });

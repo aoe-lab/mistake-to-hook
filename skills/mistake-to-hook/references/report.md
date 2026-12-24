@@ -19,12 +19,20 @@ A hook sees one operation before it runs: the command, or the files and the new 
 
 Suggest "skip" when the command fails by itself, a retry fixes it, and nothing else was harmed.
 
+## Does it still happen?
+
+For each mistake a hook can stop, run `m2h seen --run <run> --op <id>,<id>… --match "<fixed part of the command>"` with all its operation ids, for example `--match "pkill -f"`. It shows, by client, the last day and client version with the mistake, and how many similar operations ran on newer versions without it.
+
+If `maybeFixed` is true, an update of the client may already have fixed it. Look for it in the client's official release notes if you can go online. Search for general words only, never for text from a session. Then say in the report: the version it was last seen on, the version in use now, and the release note with its link, or that you found none. Recommend "skip", unless a hook still prevents some other harm, and name that harm.
+
+`null` means the client does not record its version. The mistake may also have stopped because of a new rule or different work, so never state that it is fixed without a release note.
+
 ## The report
 
 Save it as Markdown in the `reports` folder, named by date and run, and show it in the conversation. For each mistake:
 
 - what goes wrong, in one sentence;
-- times and sessions;
+- times and sessions, when it last happened and on which client version;
 - one or two masked examples: the command, or what the user said;
 - whether a hook can stop it;
 - what happens if nothing is done;

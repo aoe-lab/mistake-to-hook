@@ -11,8 +11,8 @@ const write = (file, lines) => { fs.mkdirSync(path.dirname(file), { recursive: t
 export const home = () => tempDir();
 let ids = 0;
 /** steps: ['user text'] or { cmd, out, fail } or { edit: path, text } */
-export function claudeSession(h, name, project, steps) {
-  const base = () => ({ sessionId: name, cwd: project, timestamp: iso() });
+export function claudeSession(h, name, project, steps, version) {
+  const base = () => ({ sessionId: name, cwd: project, timestamp: iso(), version });
   const lines = steps.flatMap((s) => {
     if (typeof s === 'string') return [{ ...base(), type: 'user', message: { role: 'user', content: s } }];
     const id = `toolu_${++ids}`;

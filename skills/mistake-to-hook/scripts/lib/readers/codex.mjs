@@ -66,14 +66,14 @@ const outputText = (v) => (typeof v === 'string' ? v : Array.isArray(v) ? v.map(
 const exitCode = (t) => { const m = /"exit_code"\s*:\s*(-?\d+)|(?:exited with|exit) code:?\s*(-?\d+)/i.exec(t); return m ? Number(m[1] ?? m[2]) : null; };
 
 export async function read(file, c) {
-  let session = path.basename(file, '.jsonl'); let cwd = ''; const groups = new Map();
+  let session = path.basename(file, '.jsonl'); let cwd = ''; let version; const groups = new Map();
   await eachLine(file, c, /"session_meta"|"turn_context"|"response_item"/, (o, n) => {
     const p = o.payload ?? {};
     if (!['session_meta', 'turn_context', 'response_item'].includes(o.type)) return;
     c.known++;
-    if (o.type === 'session_meta') session = p.id ?? session;
+    if (o.type === 'session_meta') { session = p.id ?? session; version = p.cli_version ?? version; }
     if (p.cwd) cwd = p.cwd;
-    const base = { session, project: cwd, cwd, time: timeOf(o.timestamp), line: n };
+    const base = { session, project: cwd, cwd, time: timeOf(o.timestamp), line: n, version };
     const text = userText('codex', o);
     if (text) c.addMessage({ ...base, text });
     const add = (id, name, command, dir) => { const t = fromTool('codex', name, { command }); if (t) c.addOp({ ...base, ...t, cwd: dir ? path.resolve(cwd || '/', dir) : cwd, id, shell: shellOf('codex') }); };

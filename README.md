@@ -92,6 +92,7 @@ At project level, every client must also trust the project.
 
 - Hooks prevent accidents. They do not stop someone who wants to get around them, and the checks are not isolated from your computer; the reviews and your own reading are the protection.
 - If a check fails or takes too long, the operation goes ahead and you see a message.
+- A later version of your client may already have fixed a mistake. The report says when each one last happened and on which version, but pi and Antigravity CLI do not record their version.
 - Mistakes that need judgement, such as misreading a requirement, are only reported.
 - Corrections are never dropped by a keyword filter; keywords only decide what is read first. In the 44 labelled samples in this repository, 27 are read first and 17 may come in a later batch.
 - If your client runs in a sandbox, it may have to ask you for access to other clients' session folders and `~/.mistake-to-hook`.

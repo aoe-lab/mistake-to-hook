@@ -1,4 +1,5 @@
 // Picks what the model reads: repeated errors, and every user message with the operations before it.
+import { seen, seenLine } from './seen.mjs';
 import { inHome, readJson, writeJson } from './store.mjs';
 
 export const BATCH_LIMIT = 200000;
@@ -53,7 +54,7 @@ function conversationParts({ ops, messages }) {
 export function buildBatches(records, ignored = []) {
   const skip = new Map(ignored.flatMap((i) => i.keys.map((k) => [k, i.title])));
   const groups = errorGroups(records.ops);
-  const errors = groups.map((g) => [`- ${g.ops.length} times in ${g.sessions.size} sessions${skip.has(g.key) ? ` | IGNORED by the user as "${skip.get(g.key)}"` : ''} | key: ${g.key}`, `  operations: ${g.ops.slice(0, 200).map((o) => o.ref).join(' ')}`, ...g.ops.slice(0, 3).map((o) => `  e.g. [${o.ref}] ${o.client} ${o.shell} | ${cut(o.command, 300)}\n    => ${cut(o.output, 300)}`)].join('\n'));
+  const errors = groups.map((g) => [`- ${g.ops.length} times in ${g.sessions.size} sessions${skip.has(g.key) ? ` | IGNORED by the user as "${skip.get(g.key)}"` : ''} | key: ${g.key}`, `  operations: ${g.ops.slice(0, 200).map((o) => o.ref).join(' ')}`, ...seen(records.ops, g.ops).map((s) => `  ${seenLine(s)}`), ...g.ops.slice(0, 3).map((o) => `  e.g. [${o.ref}] ${o.client} ${o.shell} | ${cut(o.command, 300)}\n    => ${cut(o.output, 300)}`)].join('\n'));
   const blocks = [...errors.map((text) => ({ text, messages: 0, kind: 'error' })), ...conversationParts(records).map((p) => ({ ...p, kind: 'talk' }))];
   const batches = []; let current = null;
   for (const b of blocks) {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addIgnored, BATCH_LIMIT, buildBatches, CUES, errorKey, readIgnored, removeIgnored, renderBatch } from '../skills/mistake-to-hook/scripts/lib/candidates.mjs';
+import { seen } from '../skills/mistake-to-hook/scripts/lib/seen.mjs';
 import { createRun, scoped } from '../skills/mistake-to-hook/scripts/lib/run.mjs';
 import { agreedRun } from './helpers/drafts.mjs';
 import { fixture } from './helpers/install.mjs';
@@ -39,6 +40,19 @@ test('repeated errors are grouped across sessions', async () => {
   const h = home();
   claudeSession(h, 's1', '/p', ['x', noMatch('a*'), noMatch('b*')]); claudeSession(h, 's2', '/p', ['x', noMatch('c*')]);
   assert.match(allText(await agreedRun(h))[0], /3 times in 2 sessions/);
+});
+
+test('a mistake that stopped with a newer client version is marked as maybe fixed', async () => {
+  const h = home(); const kill = (fail) => ({ cmd: 'pkill -f demo; echo next', out: fail ? 'Exit code 144' : 'next', fail });
+  claudeSession(h, 's1', '/p', [kill(true), kill(true)], '2.1.99'); claudeSession(h, 's2', '/p', [kill(true), noMatch('a*')], '2.1.100');
+  claudeSession(h, 's3', '/p', [kill(false), kill(false), noMatch('b*')], '2.1.101');
+  const fresh = async () => { const run = await agreedRun(h); const { ops } = scoped(run); return { run, ops, hits: ops.filter((o) => o.command.startsWith('pkill')) }; };
+  const few = await fresh(); assert.equal(seen(few.ops, few.hits, 'pkill -f')[0].maybeFixed, false);
+  claudeSession(h, 's4', '/p', [kill(false)], '2.1.110');
+  const { run, ops, hits } = await fresh();
+  assert.deepEqual(seen(ops, hits, 'pkill -f').map(({ last, ...s }) => s), [{ client: 'claude', times: 6, failed: 3, version: '2.1.100', newest: '2.1.110', laterOperations: 3, maybeFixed: true }]);
+  assert.match(allText(run)[0], /key: shell:Exit code <n>\n.*\n {2}last: claude \d{4}-\d\d-\d\d on version 2\.1\.100/); assert.match(allText(run)[0], /no matches found: <pattern>\n.*\n {2}last: claude \S+ on version 2\.1\.101/);
+  assert.equal(seen(ops, hits.map((o) => ({ ...o, version: undefined })))[0].maybeFixed, null);
 });
 
 test('AE11: an ignored error is marked, and comes back after it is removed from the list', async () => {
