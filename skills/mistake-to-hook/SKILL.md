@@ -36,7 +36,7 @@ Show, from `sources` and `status`:
 - every client that is not `ok`, with its reason, including lines or commands that could not be read. Never present it as "no problems";
 - that the selected text will be sent to the model provider of this client, and that masking can miss a secret.
 
-Ask whether to continue and what to leave out. Then run `m2h consent --run <run> [--exclude-client <c>]… [--exclude-project <folder>]…`. If it returns no batches, there is nothing to analyse: say so and stop.
+Ask whether to continue and what to leave out. Leaving out a folder also leaves out every project below it, so never suggest a folder that contains projects the user wants to keep, such as the home folder; small test sessions there can stay. Then run `m2h consent --run <run> [--exclude-client <c>]… [--exclude-project <folder>]…`. Compare `leftOut` with what the user meant to leave out. If a folder removed more projects than that, tell the user and run `consent` again without it before reading anything. If it returns no batches, there is nothing to analyse: say so and stop.
 
 ## 3. Read and report
 

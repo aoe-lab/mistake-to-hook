@@ -8,7 +8,7 @@ import { reviewMaterial } from '../skills/mistake-to-hook/scripts/lib/material.m
 import { readAll } from '../skills/mistake-to-hook/scripts/lib/readers/index.mjs';
 import { replay } from '../skills/mistake-to-hook/scripts/lib/replay.mjs';
 import { load, markScanned, recordVerdict, saveDraft, setStage } from '../skills/mistake-to-hook/scripts/lib/review-state.mjs';
-import { createRun, saveConsent, scoped } from '../skills/mistake-to-hook/scripts/lib/run.mjs';
+import { createRun, leftOut, saveConsent, scoped } from '../skills/mistake-to-hook/scripts/lib/run.mjs';
 import { scanCheck } from '../skills/mistake-to-hook/scripts/lib/scan.mjs';
 import { inHome } from '../skills/mistake-to-hook/scripts/lib/store.mjs';
 import { formatOutput } from '../skills/mistake-to-hook/scripts/runtime/adapters.mjs';
@@ -103,6 +103,15 @@ test('operations before a correction are shown, hidden ones are counted and can 
   claudeSession(h, 's1', '/p', ['go', { cmd: 'gh pr merge 5' }, ...many(8), '以后没我的授权，不能合并', { cmd: 'touch hidden' }, ...many(8), 'thanks']);
   const records = scoped(await agreedRun(h)); const { text } = renderBatch(buildBatches(records), 1);
   assert.match(text, /gh pr merge 5/); assert.match(text, /6 earlier operations not shown/); assert.doesNotMatch(text, /touch hidden/); assert.equal(findOps(records, { match: 'touch' }).count, 1);
+});
+
+test('leaving out a parent folder shows what goes with it, and leaving out everything is refused', async () => {
+  const h = home(); for (const [s, p] of [['s1', '/u'], ['s2', '/u/a'], ['s3', '/u/b'], ['s4', '/v']]) claudeSession(h, s, p, ['hello']);
+  const { run } = await createRun({ days: 7, home: h });
+  assert.throws(() => saveConsent(run, { excludeProjects: ['/u', '/v'] }), /nothing to analyse.*"\/u" covers 3 project/);
+  assert.throws(() => scoped(run), /not agreed/);
+  assert.deepEqual(saveConsent(run, { excludeProjects: ['/u'] }).map((s) => s.project), ['/v']);
+  assert.deepEqual(leftOut(run, ['/u']).map(({ folder, projects, sessions }) => ({ folder, projects, sessions })), [{ folder: '/u', projects: 3, sessions: 3 }]);
 });
 
 test('an excluded project with a trailing slash is excluded; an unknown folder excludes nothing else', async () => {

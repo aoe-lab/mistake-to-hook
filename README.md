@@ -29,7 +29,7 @@ Say this in your client:
 
 It stops for you three times:
 
-1. **Before reading**: you see how much text there is per client and project, and can leave some out.
+1. **Before reading**: you see how much text there is per client and project, and can leave some out. Leaving out a folder also leaves out every project below it.
 2. **After the report**: you choose what to stop, where, in which clients, and how.
 3. **Before installing**: you see the full code, the test results against your own history, and every file that will change.
 

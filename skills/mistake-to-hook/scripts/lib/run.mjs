@@ -39,8 +39,21 @@ export function overview({ ops, messages }) {
 export function saveConsent(run, { excludeClients = [], excludeProjects = [] }) {
   const records = readJson(file(run, 'records.json'));
   for (const p of excludeProjects) if (!records.ops.concat(records.messages).some((r) => inProject(r.project, p))) throw new Error(`no record belongs to project "${p}"`);
-  writeJson(file(run, 'scope.json'), { excludeClients, excludeProjects });
+  const scope = { excludeClients, excludeProjects };
+  const all = overview(records);
+  if (all.length && !overview(within(records, scope)).length) throw new Error(['this leaves nothing to analyse; leaving out a folder also leaves out every project below it', ...leftOut(run, excludeProjects).map((x) => `"${x.folder}" covers ${x.projects} project(s)`)].join('; '));
+  writeJson(file(run, 'scope.json'), scope);
   return overview(scoped(run));
+}
+
+/** What each folder removes, so that a parent folder chosen by mistake is noticed. */
+export function leftOut(run, folders = []) {
+  const sources = overview(readJson(file(run, 'records.json')));
+  return folders.map((folder) => {
+    const hit = sources.filter((s) => inProject(s.project, folder));
+    const sum = (key) => hit.reduce((n, s) => n + s[key], 0);
+    return { folder, projects: new Set(hit.map((s) => s.project)).size, sessions: sum('sessions'), characters: sum('characters') };
+  });
 }
 
 function inProject(project, p) {
@@ -52,8 +65,11 @@ function inProject(project, p) {
 export function scoped(run) {
   const scope = readJson(file(run, 'scope.json'), null);
   if (!scope) throw new Error('the user has not agreed to analyse this run yet');
+  return within(readJson(file(run, 'records.json')), scope);
+}
+
+function within({ ops, messages, ...rest }, scope) {
   const keep = (r) => !scope.excludeClients.includes(r.client) && !scope.excludeProjects.some((p) => inProject(r.project, p) || inProject(r.cwd ?? '', p));
-  const { ops, messages, ...rest } = readJson(file(run, 'records.json'));
   return { ...rest, ops: ops.filter(keep), messages: messages.filter(keep) };
 }
 
