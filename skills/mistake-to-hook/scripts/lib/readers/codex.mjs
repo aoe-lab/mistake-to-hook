@@ -60,10 +60,10 @@ function codeOnly(src) {
     const c = src[i];
     if (src.startsWith('//', i)) { const e = src.indexOf('\n', i); blank(e < 0 ? src.length : e); continue; }
     if (src.startsWith('/*', i)) { const e = src.indexOf('*/', i + 2); blank(e < 0 ? src.length : e + 2); continue; }
-    if (c === '"' || c === "'") { let e = i + 1; while (e < src.length && src[e] !== c) e += src[e] === '\\' ? 2 : 1; keep(1); blank(e); keep(1); continue; }
+    if (c === '"' || c === "'") { let e = i + 1; while (e < src.length && src[e] !== c && src[e] !== '\n') e += src[e] === '\\' ? 2 : 1; keep(1); if (src[e] === c) { blank(e); keep(1); } continue; } // without an end in its line it is no string
     if (c === '`') { keep(1); template(); continue; }
     // A slash where a value is expected starts a pattern, which may hold quotes.
-    const pattern = c === '/' && (last === '' || '(,=:[!&|?{};+'.includes(last) || /\breturn\s*$/.test(out.slice(-20))) && /^\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\//.exec(src.slice(i, i + 2000));
+    const pattern = c === '/' && (last === '' || '(,=:[!&|?{};+<>~^%*'.includes(last) || /\b(?:return|typeof|case|in|of|await|void|delete)\s*$/.test(out.slice(-20))) && /^\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\//.exec(src.slice(i, i + 2000));
     if (pattern) { keep(1); blank(i + pattern[0].length - 2); keep(1); continue; }
     if (open.length && c === '{') open[open.length - 1]++;
     if (open.length && c === '}' && open[open.length - 1]-- === 0) { open.pop(); keep(1); template(); continue; }

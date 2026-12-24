@@ -20,4 +20,4 @@ export const PASS = { pass: true, reasons: ['fine'] };
 export const FAIL = { pass: false, reasons: ['too broad'] };
 export function makeSafe(d, run) { saveDraft(d, run); markScanned(d.id); return review(d.id, 'safety'); }
 /** Hands the material to a reviewer and records the answer, like the skill does. */
-export function review(id, stage, verdict = PASS, session = 'reviewer-1') { reviewMaterial(id, stage); return recordVerdict(id, stage, verdict && { version: versionCode(load(id).state.hash), ...verdict }, session); }
+export function review(id, stage, verdict = PASS, session = 'reviewer-1') { reviewMaterial(id, stage); return recordVerdict(id, stage, verdict && { version: versionCode(id, stage, load(id).state.hash), ...verdict }, session); }

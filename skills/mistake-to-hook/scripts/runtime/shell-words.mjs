@@ -53,13 +53,15 @@ function parse(src, start, startFolder, inside) {
   const endCommand = (operator) => {
     endWord();
     const ends = [';', '\n', '&', ';;', ''].includes(operator);
-    while (words.length && !words[0].quoted && KEYWORDS.has(words[0].value)) { if (BLOCK_START.has(words[0].value)) at.blocks++; words.shift(); }
+    let negated = false;
+    while (words.length && !words[0].quoted && KEYWORDS.has(words[0].value)) { if (words[0].value === '!') negated = true; if (BLOCK_START.has(words[0].value)) at.blocks++; words.shift(); }
     if (words.length) {
       commands.push({ words, redirects, folder: at.folder });
       if (BLOCK_START.has(words[0].value)) at.blocks++;
       if (BLOCK_END.has(words[0].value)) at.blocks = Math.max(0, at.blocks - 1);
-      const start = at.folder; const failed = at.orElse !== undefined;
+      const start = negated ? null : at.folder; const failed = at.orElse !== undefined;
       move(operator);
+      if (negated && words[0].value === 'cd') at.folder = null; // "!" swaps what && and || mean
       if (failed) { // runs only if the cd did not work, so what follows can be in either folder, unless this leaves the shell
         const leaves = ends && at.before === '||' && ['exit', 'return'].includes(words[0].value);
         at.folder = leaves ? at.orElse : null;

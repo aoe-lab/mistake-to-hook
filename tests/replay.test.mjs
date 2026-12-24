@@ -5,8 +5,8 @@ import { test } from 'node:test';
 import { replay } from '../skills/mistake-to-hook/scripts/lib/replay.mjs';
 import { tally } from '../skills/mistake-to-hook/scripts/lib/tally.mjs';
 import { reviewMaterial } from '../skills/mistake-to-hook/scripts/lib/material.mjs';
-import { load } from '../skills/mistake-to-hook/scripts/lib/review-state.mjs';
-import { scoped } from '../skills/mistake-to-hook/scripts/lib/run.mjs';
+import { load, recordVerdict } from '../skills/mistake-to-hook/scripts/lib/review-state.mjs';
+import { saveConsent, scoped } from '../skills/mistake-to-hook/scripts/lib/run.mjs';
 import { agreedRun, draft, makeSafe, PASS, review } from './helpers/drafts.mjs';
 import { tempDir } from './helpers/install.mjs';
 import { claudeSession, home, noMatch } from './helpers/sessions.mjs';
@@ -94,4 +94,21 @@ test('the reviewer sees the new text of an edit, and its judgement reaches the f
 
 test('a masked secret does not look like a pattern', async () => {
   const { r } = await setup([{ cmd: 'tool --token abcdef' }, noMatch('q*')]); assert.deepEqual([r.normal, r.undetermined.length, r.correct.length], [1, 0, 1]);
+});
+
+test('a verdict about an earlier replay does not count for a later one', async () => {
+  const h = home(); claudeSession(h, 's1', '/a', ['x', noMatch('a*')]); claudeSession(h, 's2', '/b', ['x', noMatch('b*')]); const run = await agreedRun(h, { excludeProjects: ['/b'] });
+  makeSafe(draft(), run); replay('zsh-glob'); const code = () => /# Version\n\n([0-9a-f]{12})\n/.exec(fs.readFileSync(reviewMaterial('zsh-glob', 'effect'), 'utf8'))[1]; const old = code();
+  saveConsent(run, {}); replay('zsh-glob'); assert.notEqual(code(), old);
+  assert.throws(() => recordVerdict('zsh-glob', 'effect', { ...PASS, version: old }, 'reviewer-1'), /version code/); assert.equal(load('zsh-glob').state.stage, 'replayed');
+});
+
+test('an example answers like the live hook: folders without files, and names on Windows', async () => {
+  const h = home(); claudeSession(h, 's1', '/p', ['x', noMatch('a*')]); const run = await agreedRun(h);
+  const op = (command, cwd) => ({ client: 'claude', type: 'shell', shell: 'zsh', command, ...(cwd ? { cwd } : {}) });
+  makeSafe(draft({ examples: [
+    { expect: 'hit', op: op('cd sub && ls foo*'), files: ['sub/other'] }, { expect: 'pass', op: op('cd missing; ls foo*'), files: ['foo1'] },
+    { expect: 'pass', op: op('ls Sub/*.txt', 'C:\\work'), files: ['sub\\a.txt'] }, { expect: 'hit', op: op('ls *.txt', 'C:/work'), files: ['README.TXT'] },
+  ] }), run);
+  const r = replay('zsh-glob'); assert.equal(r.failed, undefined, JSON.stringify(r.reasons));
 });

@@ -27,12 +27,13 @@ test('the whole flow through the command line', () => {
   assert.equal(cli('draft', '--run', run, '--file', file('m.json', meta), '--source', file('bad.js', 'function check() { return process.env.X; }')).rejections, 1);
   assert.equal(cli('draft', '--run', run, '--file', file('m.json', meta), '--source', file('c.js', source)).scan, 'passed');
   assert.match(raw('install', '--check', 'zsh-glob', '--client', 'claude', '--level', 'user').stderr, /"draft"/);
-  const material = fs.readFileSync(cli('material', '--check', 'zsh-glob', '--stage', 'safety').file, 'utf8'); assert.match(material, /function check/);
-  const ok = file('v.json', `\`\`\`json\n{ "version": "${/# Version\n\n([0-9a-f]{12})\n/.exec(material)[1]}", "pass": true, "reasons": ["ok"], "judged": null }\n\`\`\`\n`);
-  assert.equal(cli('review', '--check', 'zsh-glob', '--stage', 'safety', '--session', 'r', '--file', ok).stage, 'safe');
+  const reply = (stage) => { // the reviewer reads the material and copies its version code
+    const text = fs.readFileSync(cli('material', '--check', 'zsh-glob', '--stage', stage).file, 'utf8'); assert.match(text, /function check/);
+    return file('v.json', `\`\`\`json\n{ "version": "${/# Version\n\n([0-9a-f]{12})\n/.exec(text)[1]}", "pass": true, "reasons": ["ok"], "judged": null }\n\`\`\`\n`);
+  };
+  assert.equal(cli('review', '--check', 'zsh-glob', '--stage', 'safety', '--session', 'r', '--file', reply('safety')).stage, 'safe');
   assert.equal(cli('replay', '--check', 'zsh-glob').correct, 2);
-  cli('material', '--check', 'zsh-glob', '--stage', 'effect');
-  assert.equal(cli('review', '--check', 'zsh-glob', '--stage', 'effect', '--session', 'r', '--file', ok).stage, 'ready');
+  assert.equal(cli('review', '--check', 'zsh-glob', '--stage', 'effect', '--session', 'r', '--file', reply('effect')).stage, 'ready');
   assert.equal(cli('show', '--check', 'zsh-glob').replay.missed, 0);
   const { plan } = cli('install', '--check', 'zsh-glob', '--client', 'claude,codex', '--level', 'user'); assert.ok(!fs.existsSync(path.join(h, '.codex')));
   assert.ok(cli('install', '--plan', plan).results.every((r) => r.ok)); assert.equal(cli('list', '--level', 'user').checks.length, 1);

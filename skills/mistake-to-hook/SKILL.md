@@ -26,7 +26,7 @@ For "list", "disable", "enable" or "uninstall", go to **Manage installed checks*
 
 Run `m2h doctor`. If Node.js is missing or older than 22, tell the user to install it from https://nodejs.org or with their package manager, and stop. Note the `work` and `reports` folders it prints.
 
-Run `m2h scan --days 7`, or the range the user asked for. It reads sessions of all four clients on this computer and prints only counts. A masked copy stays in `~/.mistake-to-hook/runs`; no model has seen it yet, and the first scan after 7 days deletes it.
+Run `m2h scan --days 7`, or the range the user asked for. It reads sessions of all four clients on this computer and prints the project folders and counts, but no session text. A masked copy of the text stays in `~/.mistake-to-hook/runs` until the first scan after 7 days deletes it.
 
 ## 2. Ask for consent — first stop
 
@@ -35,7 +35,8 @@ Show, from `sources` and `status`:
 - sessions and characters by client and project; list the largest ten and sum up the rest;
 - every client that is not `ok`, with its reason, including lines or commands that could not be read. Never present it as "no problems";
 - for every client, also when it is `ok`: a `withoutResult` or `withoutProject` in its `stats` that is not 0. Errors of operations without a result are not found;
-- that the scan has already saved a masked copy on this computer, and that the selected text will be sent to the model provider of this client, and that masking can miss a secret.
+- that you, and with you the model provider of this client, have already seen the project folders and counts, but no session text, and that the scan has saved a masked copy of the text on this computer;
+- that the selected text will be sent to the model provider of this client, and that masking can miss a secret.
 
 Ask whether to continue and what to leave out. Leaving out a folder also leaves out every project below it, so never suggest a folder that contains projects the user wants to keep, such as the home folder; small test sessions there can stay. Then run `m2h consent --run <run> [--exclude-client <c>]… [--exclude-project <folder>]…`. Compare `leftOut` with what the user meant to leave out. If a folder removed more projects than that, tell the user and run `consent` again without it before reading anything. If it returns no batches, there is nothing to analyse: say so and stop.
 

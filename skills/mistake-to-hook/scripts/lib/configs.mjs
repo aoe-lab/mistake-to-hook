@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { TOOLS } from '../runtime/operation.mjs';
 
 export const TIMEOUT_SECONDS = 10;
@@ -35,7 +36,7 @@ const quote = (s) => `"${s.replace(/(["\\$`])/g, windows ? '$1' : '\\$1')}"`;
 export function entryFor(client, level, dir, node = nodePath()) {
   const user = level === 'user';
   const hook = path.join(dir, 'runtime', 'hook.mjs');
-  if (client === 'pi') return `${PI_MARK} Ask your agent to uninstall it, or delete this file.\nexport { default } from ${JSON.stringify(user ? path.join(dir, 'runtime', 'pi-extension.js') : '../../.mistake-to-hook/runtime/pi-extension.js')};\n`;
+  if (client === 'pi') return `${PI_MARK} Ask your agent to uninstall it, or delete this file.\nexport { default } from ${JSON.stringify(user ? pathToFileURL(path.join(dir, 'runtime', 'pi-extension.js')).href : '../../.mistake-to-hook/runtime/pi-extension.js')};\n`;
   if (client === 'claude') return { matcher: MATCHERS.claude, hooks: [{ type: 'command', command: user ? node : 'node', args: [user ? hook : '${CLAUDE_PROJECT_DIR}/.mistake-to-hook/runtime/hook.mjs', 'claude'], timeout: TIMEOUT_SECONDS }] };
   const handler = { type: 'command', timeout: TIMEOUT_SECONDS };
   if (user) handler.command = `${windows ? 'node' : quote(node)} ${quote(hook)} ${client}`;
@@ -66,16 +67,14 @@ function locate(list, dir) {
   return null;
 }
 const slashes = (v) => String(v ?? '').replace(/\\+/g, '/');
-function mentionsOurs(h, dir) {
-  const text = [h?.command, h?.commandWindows, ...(Array.isArray(h?.args) ? h.args : [])].map(slashes).join(' ');
-  return text.includes('.mistake-to-hook/runtime/hook.mjs') || text.includes(`${slashes(dir)}/runtime/hook.mjs`);
-}
+const namesOurs = (text, dir) => ['.mistake-to-hook', slashes(dir)].some((d) => slashes(text).includes(`${d}/runtime/hook.mjs`));
+const mentionsOurs = (h, dir) => [h?.command, h?.commandWindows, ...(Array.isArray(h?.args) ? h.args : [])].some((text) => namesOurs(text, dir));
 /** Whether the handler has exactly the form entryFor() writes. The Node.js path may be another one. */
 function isOurs(h, dir) {
   if (!mentionsOurs(h, dir)) return false;
   if (Array.isArray(h.args)) return /(?:^|\/)node[\w.-]*$/i.test(slashes(h.command)) && h.args.length === 2 && slashes(h.args[0]).endsWith('/runtime/hook.mjs') && h.args[1] === 'claude';
   const form = /^(?:node|"[^"]*\/node[\w.-]*") (?:"[^"]+\/runtime\/hook\.mjs"|\.mistake-to-hook\/runtime\/hook\.mjs) (?:codex|antigravity)$/i;
-  return form.test(slashes(h.command)) && (h.commandWindows === undefined || form.test(slashes(h.commandWindows)));
+  return [h.command, ...(h.commandWindows === undefined ? [] : [h.commandWindows])].every((c) => form.test(slashes(c)) && namesOurs(c, dir));
 }
 
 /** Adds our entry last, or updates it in place. Returns whether anything changed. */

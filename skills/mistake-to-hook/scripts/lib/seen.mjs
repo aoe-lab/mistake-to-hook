@@ -38,7 +38,7 @@ export function seen({ byClient, order }, hits, match = '', { corrected = false 
     const highest = newest(harm); const last = order.get(highest);
     const latest = harm.reduce((a, b) => (b.time > a.time || (b.time === a.time && rank(b) > rank(a)) ? b : a));
     // An occurrence without a version, at the end or without a time, may have happened on the newest version.
-    const dated = Math.max(0, ...harm.filter((o) => o.version).map((o) => o.time));
+    const dated = harm.reduce((t, o) => (o.version ? Math.max(t, o.time) : t), 0);
     const known = Boolean(highest) && !harm.some((o) => !o.version && (!o.time || o.time >= dated));
     const later = known ? like.filter((o) => rank(o) > last) : [];
     const earlier = like.length - later.length;

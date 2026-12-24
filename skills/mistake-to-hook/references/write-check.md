@@ -71,6 +71,6 @@ Write both files in the `work` folder.
 - `known`: ids of all past occurrences from the report.
 - `errorPattern`: a pattern found in the error text of this mistake, or `null`. The replay uses it to find occurrences you did not list.
 - `codeReview`: who reviewed the code, and for each finding what became of it: `fixed`, or why it was not changed.
-- `examples`: at least one `hit` and one `pass`. `files` lists the files assumed to exist. Set `op.shell` when the shell matters.
+- `examples`: at least one `hit` and one `pass`. `files` lists the files assumed to exist. If the command starts with `cd folder`, list a file in that folder too: a folder without one does not exist. Set `op.shell` when the shell matters.
 
 Run `m2h draft --run <run> --file <details.json> --source <check.js>`. If it reports reasons, fix them and run it again; each refusal uses one of the two revisions.

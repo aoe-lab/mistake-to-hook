@@ -26,8 +26,8 @@ export const segmentToRegExp = (s) => new RegExp(`^${s.replace(/\[[^\]]*\]|[*?]|
 
 const HOME = () => process.env.HOME ?? process.env.USERPROFILE ?? '~';
 const expandHome = (p) => p.replace(/^~(?=[\\/]|$)/, HOME);
-// Not supported: **, zsh operators, and the bracket forms []a], [!]a] and [[:digit:]].
-export const supportedGlob = (pattern) => !/\*\*|[{}()~^#|]|\[!?\]|\[[^\]]*\[[:.=]/.test(pattern.replace(/^~(?=[\\/]|$)/, ''));
+// Not supported: **, zsh operators, the bracket forms []a], [!]a] and [[:digit:]], and anything so long that matching gets slow.
+export const supportedGlob = (pattern) => pattern.length <= 1000 && !/\*\*|[{}()~^#|]|\[!?\]|\[[^\]]*\[[:.=]/.test(pattern.replace(/^~(?=[\\/]|$)/, ''));
 
 /** Lists files matching a pattern, or null when the pattern is not supported or too large to list. */
 export function globFiles(pattern, cwd) {
@@ -81,7 +81,7 @@ export function runCheck(source, op, { files = diskFiles, limitMs = CHECK_LIMIT_
     try {
       const [a, folder] = JSON.parse(arg);
       const full = folder && !/^(?:~|[\\/]|[A-Za-z]:[\\/])/.test(a) ? `${folder}/${a}` : a;
-      if (name !== 'shell' && process.platform === 'win32' && /^[\\/]{2}/.test(path.resolve(input.cwd || '.', expandHome(full)))) return '{"value":null}'; // would contact another computer
+      if (name !== 'shell' && process.platform === 'win32' && [full, folder || '.'].some((p) => /^[\\/]{2}/.test(path.resolve(input.cwd || '.', expandHome(p))))) return '{"value":null}'; // would contact another computer
       const value = name === 'shell' ? parseShell(a) : files[name](full, input.cwd, a, folder);
       if (value === undefined) { unknown = true; return '{"unknown":true}'; }
       return JSON.stringify({ value });

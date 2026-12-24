@@ -7,7 +7,7 @@ import { applyInstall, applyUninstall, list, planInstall, planUninstall, setEnab
 import { reviewMaterial } from '../skills/mistake-to-hook/scripts/lib/material.mjs';
 import { readAll } from '../skills/mistake-to-hook/scripts/lib/readers/index.mjs';
 import { replay } from '../skills/mistake-to-hook/scripts/lib/replay.mjs';
-import { contentHash, load, markScanned, recordVerdict, saveDraft, setStage, versionCode } from '../skills/mistake-to-hook/scripts/lib/review-state.mjs';
+import { contentHash, load, markScanned, recordVerdict, saveDraft, setStage } from '../skills/mistake-to-hook/scripts/lib/review-state.mjs';
 import { createRun, leftOut, saveConsent, scoped } from '../skills/mistake-to-hook/scripts/lib/run.mjs';
 import { scanCheck } from '../skills/mistake-to-hook/scripts/lib/scan.mjs';
 import { inHome } from '../skills/mistake-to-hook/scripts/lib/store.mjs';
@@ -37,7 +37,7 @@ test('lexer: brackets, here-documents, qualifiers, redirects', () => {
 });
 
 test('lexer: a folder is unknown when it depends on whether or where cd ran', () => {
-  for (const [command, expected] of [['cd sub & ls', ''], ['cd sub | cat; ls', ''], ['test -d a && cd a; ls', null], ['test -d a && cd a && ls', 'a'], ['if true; then cd a; fi; ls', null], ['cd a > /dev/null; ls', 'a'], ['cd a && make & ls', null], ['test -d a ||\ncd a\nls', null], ['make &&\n  cd a\nls', null], ['(true)\ncd a\nls', 'a'], ['(cd b && make)\ncd a && ls', 'a'], ['cd a || ls', ''], ['cd a || exit 1; ls', 'a'], ['cd a || make; ls', null], ['cd a || (make); ls', null], ['cd a && make || ls', null]]) assert.equal(parseShell(command).commands.at(-1).folder, expected, command);
+  for (const [command, expected] of [['cd sub & ls', ''], ['cd sub | cat; ls', ''], ['test -d a && cd a; ls', null], ['test -d a && cd a && ls', 'a'], ['if true; then cd a; fi; ls', null], ['cd a > /dev/null; ls', 'a'], ['cd a && make & ls', null], ['test -d a ||\ncd a\nls', null], ['make &&\n  cd a\nls', null], ['(true)\ncd a\nls', 'a'], ['(cd b && make)\ncd a && ls', 'a'], ['cd a || ls', ''], ['cd a || exit 1; ls', 'a'], ['cd a || make; ls', null], ['cd a || (make); ls', null], ['cd a && make || ls', null], ['! cd a || ls', null], ['! cd a && ls', null]]) assert.equal(parseShell(command).commands.at(-1).folder, expected, command);
 });
 
 test('a pattern is matched literally in a folder whose name holds brackets', { skip: windows }, () => {
@@ -81,7 +81,7 @@ test('a verdict counts only for the version the reviewer was given', async () =>
   const run = await oneError(); const a = draft(); saveDraft(a, run); markScanned(a.id); reviewMaterial(a.id, 'safety');
   saveDraft(draft({ source: `${GLOB.source}\n` }), run); markScanned(a.id);
   assert.throws(() => recordVerdict(a.id, 'safety', PASS, 'r1'), /has not seen this version/);
-  const old = versionCode(contentHash(a.source, load(a.id).meta)); reviewMaterial(a.id, 'safety');
+  const old = contentHash(a.source, load(a.id).meta).slice(0, 12); reviewMaterial(a.id, 'safety');
   assert.throws(() => recordVerdict(a.id, 'safety', { ...PASS, version: old }, 'r1'), /version code/); assert.equal(load(a.id).state.stage, 'draft'); assert.equal(load(a.id).state.rejections, 0);
 });
 

@@ -18,8 +18,8 @@ const save = (id, state) => { writeJson(file(id, 'state.json'), state); return s
 /** Covers the script and everything the reviewer and the user agree to with it. */
 export const contentHash = (source, meta) => sha256(JSON.stringify([source, meta]));
 
-/** Short form of the hash. The reviewer copies it from the material, which proves which version the verdict is about. */
-export const versionCode = (hash) => hash.slice(0, 12);
+/** The reviewer copies this code from the material, which proves what the verdict is about: the version and, for the effect, the replay. */
+export const versionCode = (id, stage, hash) => (stage === 'effect' ? sha256(hash + fs.readFileSync(file(id, 'replay.json'), 'utf8')) : hash).slice(0, 12);
 
 export function validateDraft(d) {
   const fail = (m) => { throw new Error(`invalid draft: ${m}`); };
@@ -89,7 +89,7 @@ export function recordVerdict(id, stage, verdict, session) {
     && (verdict.judged === undefined || verdict.judged === null || (typeof verdict.judged === 'object' && !Array.isArray(verdict.judged)));
   const uncovered = stage === 'effect' && verdict?.pass === true && meta.kind === 'unauthorized' && !Array.isArray(verdict.notCovered);
   if (!wellFormed) return reject(id, stage, ['the verdict was not in the required format']);
-  if (verdict.version !== versionCode(state.hash)) throw new Error(`the verdict does not carry the version code of the current ${stage} material of "${id}", so nothing was recorded; send the reviewer the current file again`);
+  if (verdict.version !== versionCode(id, stage, state.hash)) throw new Error(`the verdict does not carry the version code of the current ${stage} material of "${id}", so nothing was recorded; send the reviewer the current file again`);
   if (uncovered) return reject(id, stage, ['the verdict does not list the forms that are not covered (notCovered)']);
   if (!verdict.pass) { save(id, { ...state, session }); return reject(id, stage, verdict.reasons); }
   if (stage === 'effect') {

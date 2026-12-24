@@ -112,6 +112,7 @@ test('an unknown result neither clears a mistake nor counts as normal, and a com
   const undated = op({ version: undefined, time: 9 }); assert.equal(one([...old, ...newer(true), undated], [...old, undated], 'run').maybeFixed, null);
   const allowed = newer(true); assert.equal(seen(historyOf([...old, ...allowed]), [...old, ...allowed], 'run', { corrected: true })[0].maybeFixed, false);
   const back = op({ version: '0.9.0', time: 86400000 }); assert.deepEqual([one([...old, back], [...old, back]).last, one([...old, back], [...old, back]).version], ['1970-01-02', '0.9.0']);
+  const many = Array.from({ length: 200000 }, () => op()); assert.equal(one(many, many, 'run').times, 200000);
   const edit = op({ type: 'edit', command: '', files: [{ path: 'a.go', text: 'package wrong' }] });
   assert.equal(one([edit], [edit], 'package wrong').times, 1); assert.throws(() => one([edit], [edit], 'typo'), /in none of these/);
 });
@@ -151,8 +152,10 @@ test('many kinds of errors do not push the conversations out of the first batch'
 test('the first batch keeps a conversation that fills half of it', async () => {
   const h = home(); const word = (i) => String.fromCharCode(97 + (i % 26), 97 + Math.floor(i / 26));
   const steps = Array.from({ length: 300 }, (_, i) => ({ cmd: `tool ${'x'.repeat(250)}`, out: `error in ${word(i)} ${'y'.repeat(250)}`, fail: true }));
-  for (const s of ['s1', 's2']) claudeSession(h, s, '/p', [...Array.from({ length: 48 }, (_, i) => `stop ${s} M${i}M ${'word '.repeat(198)}`), ...steps]);
-  const b = buildBatches(scoped(await agreedRun(h))); assert.ok(b[0].messages > 0); assert.ok(b.every((x) => x.characters <= BATCH_LIMIT));
+  // The second part repeats four long turns of the first one, which makes it larger than half a batch.
+  const turn = (i, ops, words) => [...Array.from({ length: ops }, () => ({ cmd: `run ${'z'.repeat(200)}` })), `stop M${i}M ${'word '.repeat(words)}`];
+  for (const s of ['s1', 's2']) claudeSession(h, s, '/p', [...Array.from({ length: 30 }, (_, i) => turn(i, 4, 190)).flat(), ...Array.from({ length: 40 }, (_, i) => turn(30 + i, 2, 172)).flat(), ...steps]);
+  const b = buildBatches(scoped(await agreedRun(h))); assert.ok(b[0].messages > 0); assert.ok(b[0].blocks.find((x) => x.kind === 'talk').text.length > BATCH_LIMIT / 2 + 1000); assert.ok(b.every((x) => x.characters <= BATCH_LIMIT));
 });
 
 test('long conversations are split, never cut', async () => {

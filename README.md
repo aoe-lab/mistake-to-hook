@@ -46,7 +46,7 @@ Without a number of days, it reads the last 7.
 
 It stops for you three times:
 
-1. **Before a model reads anything**: the script has scanned your sessions on your computer and saved a masked copy in `~/.mistake-to-hook`. You see how much text there is per client and project, and can leave some out. Leaving out a folder also leaves out every project below it.
+1. **Before a model reads session text**: the script has scanned your sessions on your computer and saved a masked copy in `~/.mistake-to-hook`. You see how much text there is per client and project, and can leave some out. The model has already seen this list of project folders and counts, but no text from the sessions. Leaving out a folder also leaves out every project below it.
 2. **After the report**: you choose what to stop, where, in which clients, and how.
 3. **Before installing**: you see the full code, the test results against your own history, and every file that will change.
 

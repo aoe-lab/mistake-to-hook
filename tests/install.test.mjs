@@ -213,9 +213,11 @@ test('settings that were there before, and entries without a record of their ins
 test('a Windows command the user extended is not ours to change', () => {
   const p = tempDir(); const o = { level: 'project', project: p }; install(['codex'], o); const file = configFile('codex', 'project', p); const d = json(file);
   d.hooks.PreToolUse[0].hooks[0].commandWindows += ' & audit.exe'; write(file, d); assert.throws(() => uninstall(o), /edited by hand/); assert.match(fs.readFileSync(file, 'utf8'), /audit\.exe/);
+  const other = { ...json(file).hooks.PreToolUse[0].hooks[0], commandWindows: 'node .mistake-to-hook/runtime/hook.mjs codex', command: 'node "/audit/runtime/hook.mjs" codex' };
+  write(file, { hooks: { PreToolUse: [{ matcher: 'x', hooks: [other] }] } }); assert.throws(() => uninstall(o), /edited by hand/);
 });
 
 test('listing a project reads nothing outside it', { skip: windows }, () => {
   const p = tempDir(); const o = { level: 'project', project: p }; install(['claude'], o); const registry = path.join(p, '.mistake-to-hook/registry.json'); const away = path.join(h, 'away.json');
-  fs.renameSync(registry, away); fs.symlinkSync(away, registry); assert.throws(() => list(o), /outside the project/);
+  write(away, 'reading this would be a parse error'); fs.rmSync(registry); fs.symlinkSync(away, registry); assert.throws(() => list(o), /outside the project/);
 });

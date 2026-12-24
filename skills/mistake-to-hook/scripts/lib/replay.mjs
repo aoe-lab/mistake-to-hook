@@ -16,11 +16,18 @@ function historyFiles(op, used) {
 /** File answers from the list an example declares. */
 function exampleFiles(list) {
   const drive = /^(?:[A-Za-z]:|[\\/]{2})/;
-  const segments = (p, cwd) => (drive.test(cwd) || drive.test(p) ? path.win32.resolve(cwd || '/', p).toLowerCase().split('\\') : path.posix.resolve(cwd || '/', p).split('/')).filter(Boolean);
+  const segments = (p, cwd) => (drive.test(cwd) || drive.test(p) ? path.win32.resolve(cwd || '/', p).split('\\') : path.posix.resolve(cwd || '/', p).split('/')).filter(Boolean);
+  // Like the live hook on Windows: names are compared without case, patterns with it.
+  const same = (a, b, windows) => (windows ? a.toLowerCase() === b.toLowerCase() : a === b);
+  const under = (f, s) => f.length >= s.length && s.every((x, i) => same(f[i], x, drive.test(s[0])));
+  const fits = (f, s) => f.length >= s.length && s.every((x, i) => (/[*?[]/.test(x) ? segmentToRegExp(x).test(f[i]) && (f[i][0] !== '.' || x[0] === '.') : same(f[i], x, drive.test(s[0]))));
   const all = (cwd) => list.map((f) => segments(f, cwd));
   return {
-    exists: (p, cwd) => { const s = segments(p, cwd); return all(cwd).some((f) => s.every((x, i) => f[i] === x)); },
-    glob: (p, cwd) => { if (!supportedGlob(p)) return null; const s = segments(p, cwd).map(segmentToRegExp); return [...new Set(all(cwd).filter((f) => f.length >= s.length && s.every((re, i) => re.test(f[i]) && (f[i][0] !== '.' || segments(p, cwd)[i][0] === '.'))).map((f) => `${drive.test(f[0]) ? '' : '/'}${f.slice(0, s.length).join('/')}`))]; },
+    exists: (p, cwd) => { const s = segments(p, cwd); return all(cwd).some((f) => under(f, s)); },
+    glob: (p, cwd, written, folder) => {
+      const files = all(cwd); if (!supportedGlob(p) || (folder && !files.some((f) => under(f, segments(folder, cwd))))) return null;
+      const s = segments(p, cwd); return [...new Set(files.filter((f) => fits(f, s)).map((f) => `${drive.test(f[0]) ? '' : '/'}${f.slice(0, s.length).join('/')}`))];
+    },
   };
 }
 
