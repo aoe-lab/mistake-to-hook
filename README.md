@@ -86,7 +86,7 @@ Checks are plain functions in `~/.mistake-to-hook/checks`, or in the project's `
 
 At project level, every client must also trust the project.
 
-**Not tested with the real program:** Antigravity CLI, and every client on Windows. Support for them follows the documentation. On Linux, the automated tests pass and Claude Code and Codex find the skill; stopping a real operation there is not tested yet.
+**Not tested with the real program:** Antigravity CLI, and every client on Windows. Support for them follows the documentation. On Linux, the automated tests pass and user-level hooks stop real operations in Claude Code; Codex finds the skill there, but its hooks are not tested on Linux yet.
 
 ## Limits
 

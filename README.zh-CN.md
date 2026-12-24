@@ -86,7 +86,7 @@ npx skills add aoe-lab/mistake-to-hook -g
 
 装到项目级时，每个客户端都要先信任该项目。
 
-**没有用真实程序测试过的：** Antigravity CLI，以及 Windows 上的所有客户端。这些只按官方文档实现。在 Linux 上，自动测试已通过，Claude Code 和 Codex 也能识别这个 skill，但还没有测过拦截真实操作。
+**没有用真实程序测试过的：** Antigravity CLI，以及 Windows 上的所有客户端。这些只按官方文档实现。在 Linux 上，自动测试已通过，用户级 hook 能在 Claude Code 里拦住真实操作；Codex 能识别这个 skill，但它的 hook 还没有在 Linux 上测过。
 
 ## 限制
 
