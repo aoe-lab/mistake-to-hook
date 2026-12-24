@@ -107,7 +107,7 @@ test('an example answers like the live hook: folders without files, and names on
   const h = home(); claudeSession(h, 's1', '/p', ['x', noMatch('a*')]); const run = await agreedRun(h);
   const op = (command, cwd) => ({ client: 'claude', type: 'shell', shell: 'zsh', command, ...(cwd ? { cwd } : {}) });
   makeSafe(draft({ examples: [
-    { expect: 'hit', op: op('cd sub && ls foo*'), files: ['sub/other'] }, { expect: 'pass', op: op('cd missing; ls foo*'), files: ['foo1'] },
+    { expect: 'hit', op: op('cd sub && ls foo*'), files: ['sub/other'] }, { expect: 'hit', op: op('cd empty && ls *'), files: ['empty'] }, { expect: 'pass', op: op('cd missing; ls foo*'), files: ['foo1'] },
     { expect: 'pass', op: op('ls Sub/*.txt', 'C:\\work'), files: ['sub\\a.txt'] }, { expect: 'hit', op: op('ls *.txt', 'C:/work'), files: ['README.TXT'] },
   ] }), run);
   const r = replay('zsh-glob'); assert.equal(r.failed, undefined, JSON.stringify(r.reasons));

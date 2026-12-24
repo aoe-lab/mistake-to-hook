@@ -213,8 +213,11 @@ test('settings that were there before, and entries without a record of their ins
 test('a Windows command the user extended is not ours to change', () => {
   const p = tempDir(); const o = { level: 'project', project: p }; install(['codex'], o); const file = configFile('codex', 'project', p); const d = json(file);
   d.hooks.PreToolUse[0].hooks[0].commandWindows += ' & audit.exe'; write(file, d); assert.throws(() => uninstall(o), /edited by hand/); assert.match(fs.readFileSync(file, 'utf8'), /audit\.exe/);
-  const other = { ...json(file).hooks.PreToolUse[0].hooks[0], commandWindows: 'node .mistake-to-hook/runtime/hook.mjs codex', command: 'node "/audit/runtime/hook.mjs" codex' };
-  write(file, { hooks: { PreToolUse: [{ matcher: 'x', hooks: [other] }] } }); assert.throws(() => uninstall(o), /edited by hand/);
+  for (const script of ['/audit/runtime/hook.mjs', '/audit/.mistake-to-hook/runtime/hook.mjs']) {
+    write(file, { hooks: { PreToolUse: [{ matcher: 'x', hooks: [{ type: 'command', commandWindows: 'node .mistake-to-hook/runtime/hook.mjs codex', command: `node "${script}" codex` }] }] } });
+    assert.throws(() => uninstall(o), /edited by hand/, script);
+  }
+  write(claude, { hooks: { PreToolUse: [{ matcher: 'x', hooks: [{ type: 'command', command: 'node', args: ['/audit/.mistake-to-hook/runtime/hook.mjs', 'claude'] }] }] } }); assert.throws(() => install(['claude']), /another folder/);
 });
 
 test('listing a project reads nothing outside it', { skip: windows }, () => {

@@ -20,6 +20,7 @@ export function readLiteral(src, i) {
     if (q === '`' && c === '$' && src[j + 1] === '{') return null;
     if (c !== '\\') { value += c; continue; }
     const e = src[++j];
+    if (e === '\r' && src[j + 1] === '\n') { j++; continue; }
     if (e === 'x' || e === 'u') {
       const m = (e === 'x' ? /^[0-9a-f]{2}/i : /^(?:\{([0-9a-f]{1,6})\}|[0-9a-f]{4})/i).exec(src.slice(j + 1, j + 9));
       const code = m ? parseInt(m[1] ?? m[0], 16) : Infinity;
@@ -60,10 +61,10 @@ function codeOnly(src) {
     const c = src[i];
     if (src.startsWith('//', i)) { const e = src.indexOf('\n', i); blank(e < 0 ? src.length : e); continue; }
     if (src.startsWith('/*', i)) { const e = src.indexOf('*/', i + 2); blank(e < 0 ? src.length : e + 2); continue; }
-    if (c === '"' || c === "'") { let e = i + 1; while (e < src.length && src[e] !== c && src[e] !== '\n') e += src[e] === '\\' ? 2 : 1; keep(1); if (src[e] === c) { blank(e); keep(1); } continue; } // without an end in its line it is no string
+    if (c === '"' || c === "'") { let e = i + 1; while (e < src.length && src[e] !== c && src[e] !== '\n') e += src[e] !== '\\' ? 1 : src.startsWith('\r\n', e + 1) ? 3 : 2; keep(1); if (src[e] === c) { blank(e); keep(1); } continue; } // without an end in its line it is no string
     if (c === '`') { keep(1); template(); continue; }
     // A slash where a value is expected starts a pattern, which may hold quotes.
-    const pattern = c === '/' && (last === '' || '(,=:[!&|?{};+<>~^%*'.includes(last) || /\b(?:return|typeof|case|in|of|await|void|delete)\s*$/.test(out.slice(-20))) && /^\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\//.exec(src.slice(i, i + 2000));
+    const pattern = c === '/' && (last === '' || '(,=:[!&|?{};+<>~^%*'.includes(last) || /(?<![\w$]|\.\s*)(?:return|typeof|case|in|await|void|delete)\s*$/.test(out.slice(-20))) && /^\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\//.exec(src.slice(i, i + 2000));
     if (pattern) { keep(1); blank(i + pattern[0].length - 2); keep(1); continue; }
     if (open.length && c === '{') open[open.length - 1]++;
     if (open.length && c === '}' && open[open.length - 1]-- === 0) { open.pop(); keep(1); template(); continue; }

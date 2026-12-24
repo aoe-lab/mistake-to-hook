@@ -141,6 +141,8 @@ test('codex: only calls in real code count, and a folder that cannot be read cou
   const read = (src) => { const { calls, unparsed } = parseCodeMode(src); return [calls.map((c) => c.command), unparsed]; };
   assert.deepEqual(read('// tools.exec_command({cmd:"a"})\n/* tools.exec_command({cmd:"b"}) */ const s = \'tools.exec_command({cmd:"c"})\'; const r = /["\']/g;\nawait tools.exec_command({cmd:"pwd"})'), [['pwd'], 0]);
   assert.deepEqual(read('text(`${(await tools.exec_command({cmd:"pwd"})).output} it\'s`); tools.exec_command({cmd:"ls"})'), [['pwd', 'ls'], 0]);
+  assert.deepEqual(read('const o = { of: 6, in: 1 }; o.of / 2; o.in / 2; tools.exec_command({cmd:"ls /tmp"})'), [['ls /tmp'], 0]);
+  assert.deepEqual(read('const t = "a\\\r\ntools.exec_command({cmd:\'fake\'})"; tools.exec_command({cmd:"p\\\r\nwd"})'), [['pwd'], 0]);
   assert.deepEqual(read('const quote = () => /"/; await tools.exec_command({cmd:"pwd"})'), [['pwd'], 0]);
   assert.deepEqual(read('tools.exec_command({cmd:"a", workdir: "/p/private" + "-repo"}); tools.exec_command({cmd:"b", workdir}); tools.exec_command({cmd:"c", workdir: dir})'), [[], 3]);
   assert.deepEqual(read(String.raw`tools.exec_command({cmd:"\xZZ"}); tools.exec_command({cmd:"\u{110000}"}); tools.exec_command({cmd:"\u{61}\x62\u0063"})`), [['abc'], 2]);

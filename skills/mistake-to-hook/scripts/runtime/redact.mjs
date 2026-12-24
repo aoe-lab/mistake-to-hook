@@ -3,8 +3,8 @@ const MASK = '__REDACTED__'; // means nothing to a shell, so a masked command ca
 const NAMES = 'password|passwd|passphrase|secret|token(?!i[sz]|_?(?:count|limit|budget|usage)|s[\\w-]{0,40}["\']?\\s*[:=]\\s*\\d{1,9}(?![\\w.-]))|api[_-]?key|access[_-]?key|private[_-]?key|credential|[_-]pass(?![a-z])|[_-]pwd(?![a-z])';
 // A value: \"escaped quotes\", "double", 'single', or up to the next separator. A comma ends it only before a space or a quote.
 const QUOTED = String.raw`"(?:[^"\\\n]|\\.)*"|'[^'\n]*'`;
-// abc'def ghi': more quoted text belongs to the same word. A quote that closes an outer one is not followed by a letter.
-const PIECE = String.raw`"[\w$][^"\n]*"|'[\w$][^'\n]*'`;
+// abc'def ghi': more quoted text belongs to the same word. After a quote that closes an outer one comes a space or one of the signs below.
+const PIECE = String.raw`"[^\s"',;:&|()<>{}\[\]\\/][^"\n]*"|'[^\s"',;:&|()<>{}\[\]\\/][^'\n]*'`;
 const VALUE = String.raw`(?:\\+"[^"\\\n]*|${QUOTED}|(?:[^\s"',;&)}\\]|,(?=[^\s"'])|\\[^\w\s"'\\]|\\ )+(?:${PIECE})*)`;
 const ARGUMENT = String.raw`(?:${QUOTED}|[^\s"']+)(?:${PIECE}|(?<=:)(?:${QUOTED})|(?<=["'])[^\s"';&|)]+)*`;
 // The start of a curl command: quoted text, continued lines and escaped characters belong to it.
