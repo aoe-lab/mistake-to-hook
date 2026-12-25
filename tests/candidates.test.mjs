@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { test } from 'node:test';
 import { addIgnored, BATCH_LIMIT, findOps, buildBatches, CUES, errorKey, readIgnored, removeIgnored, renderBatch } from '../skills/mistake-to-hook/scripts/lib/candidates.mjs';
 import { historyOf, seen } from '../skills/mistake-to-hook/scripts/lib/seen.mjs';
-import { createRun, leftOut, saveConsent, scoped } from '../skills/mistake-to-hook/scripts/lib/run.mjs';
+import { createRun, deleteLeftOut, leftOut, saveConsent, scoped } from '../skills/mistake-to-hook/scripts/lib/run.mjs';
 import { agreedRun } from './helpers/drafts.mjs';
-import { fixture } from './helpers/install.mjs';
+import { inHome } from '../skills/mistake-to-hook/scripts/lib/store.mjs';
+import { fixture, tempDir } from './helpers/install.mjs';
 import { agySession, claudeSession, codexSession, home, noMatch } from './helpers/sessions.mjs';
 
 const allText = (run) => { const b = buildBatches(scoped(run)); return b.map((_, i) => renderBatch(b, i + 1).text); };
@@ -111,7 +113,7 @@ test('an unknown result neither clears a mistake nor counts as normal, and a com
   const again = op({ ok: null, version: '1.2.0' }); assert.deepEqual([one([...old, ...newer(true), again], [...old, again], 'run').version, one([...old, ...newer(true), again], [...old, again], 'run').maybeFixed], ['1.2.0', false]);
   const undated = op({ version: undefined, time: 9 }); assert.equal(one([...old, ...newer(true), undated], [...old, undated], 'run').maybeFixed, null);
   const allowed = newer(true); assert.equal(seen(historyOf([...old, ...allowed]), [...old, ...allowed], 'run', { corrected: true })[0].maybeFixed, false);
-  const back = op({ version: '0.9.0', time: 86400000 }); assert.deepEqual([one([...old, back], [...old, back]).last, one([...old, back], [...old, back]).version], ['1970-01-02', '0.9.0']);
+  const back = op({ version: '0.9.0', time: new Date(1970, 0, 2, 23, 30).getTime() }); assert.deepEqual([one([...old, back], [...old, back]).last, one([...old, back], [...old, back]).version], ['1970-01-02', '0.9.0']);
   const many = Array.from({ length: 200000 }, () => op()); assert.equal(one(many, many, 'run').times, 200000);
   const edit = op({ type: 'edit', command: '', files: [{ path: 'a.go', text: 'package wrong' }] });
   assert.equal(one([edit], [edit], 'package wrong').times, 1); assert.throws(() => one([edit], [edit], 'typo'), /in none of these/);
@@ -180,4 +182,29 @@ test('old working files are deleted by the next scan', async () => {
   const fs = await import('node:fs'); const path = await import('node:path'); const h = home(); claudeSession(h, 's1', '/p', ['x']); await agreedRun(h); const work = path.join(process.env.MISTAKE_TO_HOOK_HOME, 'work'); fs.mkdirSync(work, { recursive: true });
   for (const [n, days] of [['old', 8], ['new', 1]]) { fs.writeFileSync(path.join(work, n), 'x'); const t = new Date(Date.now() - days * 86400000); fs.utimesSync(path.join(work, n), t, t); }
   await createRun({ days: 7, home: h, env: {} }); assert.deepEqual(fs.readdirSync(work), ['new']);
+});
+
+test('the same shell error from two clients is one group', () => {
+  const key = (output) => errorKey({ type: 'shell', output }); const zsh = key('(eval):1: no matches found: a*');
+  assert.equal(key('zsh:1: no matches found: b*'), zsh); assert.equal(key('zsh: no matches found: c*'), zsh);
+  assert.equal(key('/bin/bash: line 3: foo: command not found'), key('bash: foo: command not found')); assert.notEqual(key('zsh:1: command not found: foo'), zsh);
+});
+
+test('error keys that were ignored before the shell name was dropped still match', async () => {
+  for (const old of ['shell:(eval):<n>: no matches found: <pattern>', 'shell:zsh:<n>: no matches found: <pattern>', 'shell:zsh: no matches found: <pattern>', 'shell:<path>: line <n>: no matches found: <pattern>']) {
+    const h = home(); for (const s of ['s1', 's2']) claudeSession(h, s, '/p', ['x', noMatch('a*')]);
+    assert.match(renderBatch(buildBatches(scoped(await agreedRun(h)), [{ id: 'i1', title: 'glob', problem: 'p', keys: [old] }]), 1).text, /IGNORED by the user as "glob"/, old);
+  }
+});
+
+test('what the user leaves out is deleted before any text is read', async () => {
+  const h = home(); claudeSession(h, 's1', '/a', ['keep this']); claudeSession(h, 's3', '/c', ['third project']); claudeSession(h, 's2', '/b', ['SECRETWORD', { cmd: 'ls', out: 'x'.repeat(50) }]);
+  process.env.MISTAKE_TO_HOOK_HOME = tempDir(); const { run, sources } = await createRun({ home: h, env: {}, days: 7 });
+  assert.equal(sources.find((s) => s.project === '/b').characters, 'SECRETWORD'.length + 2 + 50); // output is counted too
+  const stored = () => fs.readFileSync(inHome('runs', run, 'records.json'), 'utf8');
+  saveConsent(run, { excludeProjects: ['/b'] }); assert.match(stored(), /SECRETWORD/); saveConsent(run, {}); saveConsent(run, { excludeProjects: ['/b'] }); // still possible to change one's mind
+  deleteLeftOut(run); assert.doesNotMatch(stored(), /SECRETWORD/); assert.match(stored(), /third project/); assert.match(stored(), /keep this/); deleteLeftOut(run);
+  assert.throws(() => saveConsent(run, {}), /scan again/); assert.equal(scoped(run).messages.length, 2);
+  saveConsent(run, { excludeProjects: ['/b'] }); assert.throws(() => saveConsent(run, {}), /scan again/); // repeating the same answer forgets nothing
+  saveConsent(run, { excludeProjects: ['/b', '/c'] }); deleteLeftOut(run); assert.doesNotMatch(stored(), /third project/); assert.throws(() => saveConsent(run, { excludeProjects: ['/b'] }), /scan again/);
 });

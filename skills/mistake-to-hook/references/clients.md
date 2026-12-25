@@ -3,7 +3,7 @@
 | | Claude Code | Codex | Antigravity CLI | pi |
 |---|---|---|---|---|
 | Refuse | yes | yes | yes | yes |
-| Ask | yes | no, refuses instead | yes | yes; refuses when it has no interface |
+| Ask | yes | no, refuses instead | yes; no effect when permission prompts are skipped | yes; refuses when it has no interface |
 | Only note | yes | yes | no, has no effect | yes |
 | Shell | the user's default shell | the user's default shell | unknown | bash |
 | Extra step | trust the folder for project level | trust the entry in `/hooks`; trust the project for project level | trust the folder for project level | `/reload`; trust the project for project level |
@@ -13,4 +13,4 @@
 - At project level the files can be committed and then apply to everyone who trusts the project. Do not commit them for the user.
 - If a check breaks or takes too long, the operation goes ahead and the user sees a message.
 - These hooks prevent accidents. They do not stop someone who wants to get around them.
-- Antigravity support follows its documentation and was not tested with the real client.
+- In Antigravity, recommend "refuse" to users who start it with `--dangerously-skip-permissions`: in 1.6.4 with `-p` the operation then went ahead without a question. Asking in an interactive session is not confirmed yet.

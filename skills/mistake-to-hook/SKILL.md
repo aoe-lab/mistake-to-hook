@@ -9,7 +9,7 @@ compatibility: Node.js 22 or later. Claude Code, Codex, Antigravity CLI or pi.
 
 Turn repeated agent mistakes into hooks that stop them. You read the evidence and write the checks; the bundled script does everything else on this computer.
 
-Run the script as `node <this skill's folder>/scripts/cli.mjs <command>`, written below as `m2h`. It prints JSON. Use only these commands: do not edit client settings, registry files or review state yourself.
+Run the script as `node <this skill's folder>/scripts/cli.mjs <command>`, written below as `m2h`. It prints JSON. Use only these commands: do not edit client settings, registry files or review state yourself, and in `~/.mistake-to-hook` read only the files a command names.
 
 ## Rules for the whole flow
 
@@ -32,13 +32,13 @@ Run `m2h scan --days 7`, or the range the user asked for. It reads sessions of a
 
 Show, from `sources` and `status`:
 
-- sessions and characters by client and project; list the largest ten and sum up the rest;
+- sessions and characters by client and project. The characters count all stored text, including edits and command output; one batch holds at most 100,000. List the largest ten and sum up the rest;
 - every client that is not `ok`, with its reason, including lines or commands that could not be read. Never present it as "no problems";
 - for every client, also when it is `ok`: a `withoutResult` or `withoutProject` in its `stats` that is not 0. Errors of operations without a result are not found;
 - that you, and with you the model provider of this client, have already seen the project folders and counts, but no session text, and that the scan has saved a masked copy of the text on this computer;
 - that the selected text will be sent to the model provider of this client, and that masking can miss a secret.
 
-Ask whether to continue and what to leave out. Leaving out a folder also leaves out every project below it, so never suggest a folder that contains projects the user wants to keep, such as the home folder; small test sessions there can stay. Then run `m2h consent --run <run> [--exclude-client <c>]… [--exclude-project <folder>]…`. Compare `leftOut` with what the user meant to leave out. If a folder removed more projects than that, tell the user and run `consent` again without it before reading anything. If it returns no batches, there is nothing to analyse: say so and stop.
+Ask whether to continue and what to leave out. Leaving out a folder also leaves out every project below it, so never suggest a folder that contains projects the user wants to keep, such as the home folder; small test sessions there can stay. Then run `m2h consent --run <run> [--exclude-client <c>]… [--exclude-project <folder>]…`. What is left out is deleted from the copy when the first batch is made; before that, `consent` can be run again. Compare `leftOut` with what the user meant to leave out. If a folder removed more projects than that, tell the user and run `consent` again without it before reading anything. If it returns no batches, there is nothing to analyse: say so and stop.
 
 ## 3. Read and report
 
@@ -61,7 +61,7 @@ For each chosen mistake, follow `references/write-check.md`, then `references/re
 
 code review and fixes → `draft` → safety review → `replay` → effect review → `ready`
 
-Give each check an id that is not installed yet, unless it is meant to replace that check. A rejected check may be revised twice. After that it is dropped: tell the user why and go on with the others.
+Give each check an id that is not installed yet, unless it is meant to replace that check. A rejected check may be revised twice. After that it is dropped, also in a new scan: tell the user why and go on with the others. Do not bring it back under another id unless the user asks.
 
 ## 6. Prepare the installation
 
@@ -72,7 +72,7 @@ For each level and project, run `m2h install --check <id> [--check <id>]… --cl
 For every check run `m2h show --check <id>` and show the user the list below. If the plan says `"from": "installed"`, it repairs a version that was approved before: do not run `show`, which would show another draft. Show the code from the plan and say that nothing new was reviewed.
 
 - the complete code;
-- caught, wrongly stopped, missed, undetermined and script error counts, and "estimated" when `estimated` is true. Say how many past occurrences the check was written from, and that the counts come from the same history, so they do not promise the same rate for new forms;
+- the counts: caught, wrongly stopped (`false`), missed, not known because the files of that time are unknown (`undetermined`), stopped but the reviewer could not decide (`unsure`), stopped and seen by nobody (`notReviewed`), and script errors; and "estimated" when `estimated` is true. Say how many past occurrences the check was written from, and that the counts come from the same history, so they do not promise the same rate for new forms;
 - what the code review found and what became of it (`codeReview`);
 - the reviewer's reasons, why anything was missed or wrongly stopped, and every form in `notCovered`;
 - the files that will change, the entry added to each, and all warnings from the plan;

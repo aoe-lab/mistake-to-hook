@@ -2,15 +2,15 @@
 
 日期：2026-12-22。系统：macOS 27.3，Node.js 26.7.0。
 
-测试用的 hook 只拦带有特定标记的 `echo` 命令。Claude Code、Codex 和 pi 的结果来自真实运行；Antigravity CLI 只依据官方文档，没有实测。
+测试用的 hook 只拦带有特定标记的 `echo` 命令。Claude Code、Codex 和 pi 的结果来自真实运行；Antigravity CLI 实测了拦住操作、hook 的启动目录、输入和跳过权限时的表现，其余只依据[官方文档](https://antigravity.google/docs/hooks)。
 
 ## 结果
 
-| 行为 | Claude Code 2.1.356 | Codex 0.179.0 | pi 1.11.0 | Antigravity CLI（仅依据文档） |
+| 行为 | Claude Code 2.1.356 | Codex 0.179.0 | pi 1.11.0 | Antigravity CLI（文档，标明实测的除外） |
 |---|---|---|---|---|
 | 直接拒绝 | 命令没有执行，AI 看到原因 | 同左 | 同左 | `deny` |
 | 弹确认 | 弹出，并显示原因；跳过权限的模式下只测了没有界面的情况，结果是拒绝 | **不支持，命令照样执行** | `ctx.ui.confirm` 有效；允许和拒绝都符合预期 | `force_ask` |
-| 没有界面时弹确认 | 按拒绝处理 | 不适用 | `ctx.hasUI` 为假，扩展要自己拒绝 | 未知 |
+| 没有界面时弹确认 | 按拒绝处理 | 不适用 | `ctx.hasUI` 为假，扩展要自己拒绝 | 实测 1.6.4：用 `-p` 并跳过权限时，`force_ask` 不起作用，命令照样执行 |
 | 只提醒：AI 能看到 | `additionalContext` | `additionalContext` | 在 `tool_result` 里追加内容 | 文档没有不拦截只提醒的字段 |
 | 只提醒：用户能看到 | `systemMessage` | `systemMessage` | `ctx.ui.notify` | 同上 |
 | hook 以非零退出 | 放行，界面显示失败和错误文字 | 放行，界面显示失败和退出码 | 扩展抛出异常时**拦住命令** | 放行 |
@@ -26,7 +26,7 @@
 | 客户端 | 命令 | 文件修改 |
 |---|---|---|
 | Claude Code | `Bash`：`tool_input.command` | `Write`：`file_path`、`content`；`Edit`：`file_path`、`old_string`、`new_string` |
-| Codex | `Bash`：`tool_input.command`；`cwd` 是命令实际的工作目录，包括另外指定的 `workdir` | `apply_patch`：补丁全文在 `tool_input.command` 里 |
+| Codex | `Bash`：`tool_input.command`；`cwd` 是命令实际的工作目录，包括另外指定的 `workdir`（0.179.0 两次实测；[官方文档](https://learn.chatgpt.com/docs/hooks)写的是会话的工作目录，其他版本可能不同） | `apply_patch`：补丁全文在 `tool_input.command` 里 |
 | pi | `bash`：`input.command` | `write`：`path`、`content`；`edit`：`path`、`edits[].oldText`、`edits[].newText` |
 | Antigravity CLI | `run_command`：`CommandLine` | `write_file`：`Path`、`Content`；`edit_file`：`Path`、`Target`、`Replacement` |
 
@@ -50,9 +50,11 @@ hook 进程在会话的目录里启动，不跟随命令的 `workdir`，所以�
 | 项目 | Claude Code | Codex | pi |
 |---|---|---|---|
 | 没有匹配的通配符被拒绝，AI 看到改法 | 通过 | 通过 | 不适用，pi 用 bash |
-| `gh pr merge` 被拦下，AI 被要求停下 | 待验收：测试机上另有规则先拒绝了命令 | 待验收：原因相同 | 通过，没有界面时改为拒绝 |
+| `gh pr merge` 被拦下，AI 被要求停下 | 待验收：测试机上另有规则先拒绝了命令 | 通过 | 通过，没有界面时改为拒绝 |
 | 装到临时项目，用项目里的条目拦截 | 通过 | 通过，从子目录启动也有效 | 通过 |
-| 装到用户级，由客户端自己读取配置 | 通过（Linux，2.1.357） | 待验收 | 待验收 |
+| 装到用户级，由客户端自己读取配置 | 通过（Linux，2.1.357） | 通过 | 待验收 |
+
+Antigravity CLI 的 hook 在真实会话里拦住过操作；在交互会话里弹确认待验收。项目级条目改为从 `.agents/` 出发之后，只核对过脚本能启动并返回正确结果，还没有在真实会话里重新验收。
 
 以下两次测试都用编造的会话，在 Claude Code 里进行。
 
@@ -76,3 +78,4 @@ hook 进程在会话的目录里启动，不跟随命令的 `workdir`，所以�
 - Codex 里需要确认的操作必须输出拒绝，不能输出 `ask`。
 - pi 扩展必须自己捕获错误并设定时限，否则检查脚本出错会拦住正常命令。
 - Antigravity CLI 的「只提醒」按不提供处理，安装时告诉用户。
+- Antigravity CLI 在 `hooks.json` 所在的目录里启动 hook（1.6.4 实测，从项目根目录和子目录启动会话都一样）。官方文档没有写明这一点。项目级条目因此从 `.agents/` 出发，用 `../.mistake-to-hook/` 找到脚本。

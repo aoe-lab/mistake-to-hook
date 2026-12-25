@@ -1,6 +1,11 @@
 // Turns each client's tool call into one shape, shared by history reading and live interception.
 /** The tools a check can judge. The entries in the clients are built from this list. */
-export const TOOLS = { claude: ['Bash', 'PowerShell', 'Write', 'Edit', 'NotebookEdit'], codex: ['Bash', 'apply_patch'], antigravity: ['run_command', 'write_file', 'edit_file'], pi: ['bash', 'powershell', 'write', 'edit'] };
+export const TOOLS = {
+  claude: ['Bash', 'PowerShell', 'Write', 'Edit', 'NotebookEdit'],
+  codex: ['Bash', 'apply_patch'],
+  antigravity: ['run_command', 'write_file', 'edit_file'],
+  pi: ['bash', 'powershell', 'write', 'edit'],
+};
 
 const file = (p, text) => ({ path: String(p ?? ''), text: String(text ?? '') });
 
@@ -9,9 +14,17 @@ export function parsePatch(patch) {
   let current = null;
   for (const line of String(patch).split(/\r?\n/)) {
     const m = /^\*\*\* (Add|Update|Delete) File: (.+)$/.exec(line);
-    if (m) { current = { path: m[2].trim(), text: '' }; files.push(current); continue; }
+    if (m) {
+      current = { path: m[2].trim(), text: '' };
+      files.push(current);
+      continue;
+    }
     const move = /^\*\*\* Move to: (.+)$/.exec(line);
-    if (move) { current = { path: move[1].trim(), text: '' }; files.push(current); continue; }
+    if (move) {
+      current = { path: move[1].trim(), text: '' };
+      files.push(current);
+      continue;
+    }
     if (current && line.startsWith('+')) current.text += `${line.slice(1)}\n`;
   }
   return files;
@@ -21,7 +34,10 @@ export function parsePatch(patch) {
 export function fromTool(client, name, input) {
   if (!TOOLS[client]?.includes(name)) return null;
   const i = input ?? {};
-  const shell = (command) => (typeof command === 'string' ? { type: 'shell', command, files: [], ...(/^powershell$/i.test(name) ? { shell: 'powershell' } : {}) } : null);
+  const shell = (command) =>
+    typeof command === 'string'
+      ? { type: 'shell', command, files: [], ...(/^powershell$/i.test(name) ? { shell: 'powershell' } : {}) }
+      : null;
   const edit = (files) => ({ type: 'edit', command: '', files });
   if (client === 'claude') {
     if (name === 'Bash' || name === 'PowerShell') return shell(i.command);
@@ -36,7 +52,8 @@ export function fromTool(client, name, input) {
   if (client === 'pi') {
     if (name === 'bash' || name === 'powershell') return shell(i.command);
     if (name === 'write') return edit([file(i.path, i.content)]);
-    if (name === 'edit') return edit([file(i.path, (Array.isArray(i.edits) ? i.edits : []).map((e) => e?.newText ?? '').join('\n') || i.newText)]);
+    if (name === 'edit')
+      return edit([file(i.path, (Array.isArray(i.edits) ? i.edits : []).map((e) => e?.newText ?? '').join('\n') || i.newText)]);
   }
   if (client === 'antigravity') {
     if (name === 'run_command') return shell(i.CommandLine);
@@ -49,7 +66,9 @@ export function fromTool(client, name, input) {
 export function shellOf(client, env = process.env) {
   if (client === 'pi') return 'bash';
   if (client === 'antigravity' || !env.SHELL) return 'unknown';
-  return env.SHELL.split(/[\\/]/).pop().replace(/\.exe$/i, '');
+  return env.SHELL.split(/[\\/]/)
+    .pop()
+    .replace(/\.exe$/i, '');
 }
 
 /** The only fields a check may see: all of them are known before the operation runs. */

@@ -7,15 +7,17 @@ export const CAN_NOTE = { claude: true, codex: true, antigravity: false, pi: tru
 
 /** Returns { op, transcript }; op is null when no check applies to this kind of tool. */
 export function parseInput(client, i) {
-  const [name, input, cwd, transcript] = client === 'antigravity'
-    ? [i.toolCall?.name, i.toolCall?.args, i.toolCall?.args?.Cwd ?? i.cwd ?? i.workspacePaths?.[0], i.transcriptPath]
-    : [i.tool_name, i.tool_input, i.cwd, i.transcript_path];
+  const [name, input, cwd, transcript] =
+    client === 'antigravity'
+      ? [i.toolCall?.name, i.toolCall?.args, i.toolCall?.args?.Cwd ?? i.cwd ?? i.workspacePaths?.[0], i.transcriptPath]
+      : [i.tool_name, i.tool_input, i.cwd, i.transcript_path];
   if (typeof name !== 'string') throw new Error('the hook input has no tool name');
   const op = fromTool(client, name, input);
   return { op: op && { ...op, client, cwd: cwd ?? '', shell: op.shell ?? shellOf(client) }, transcript: transcript ?? null };
 }
 
-const STOP = 'This needs the user\'s own authorization. Stop here and ask the user to handle it. Do not reach the same result with another command.';
+const STOP =
+  "This needs the user's own authorization. Stop here and ask the user to handle it. Do not reach the same result with another command.";
 const RETRY = 'Fix the command as described and try again.';
 
 export function effectiveMode(client, mode, hasUI = true) {
@@ -27,7 +29,11 @@ export function effectiveMode(client, mode, hasUI = true) {
 export function describe(result, mode, quote) {
   const list = result.hits.map((h) => `${h.title}: ${h.reason}`).join('\n');
   const unauthorized = result.hits.some((h) => h.kind === 'unauthorized');
-  const said = unauthorized ? (quote ? `You recently said: "${quote}"` : 'No related message from you could be found in the recent part of this session.') : '';
+  const said = unauthorized
+    ? quote
+      ? `You recently said: "${quote}"`
+      : 'No related message from you could be found in the recent part of this session.'
+    : '';
   const problem = result.problems.length ? `Mistake to Hook: ${result.problems.join('; ')}` : '';
   const agent = mode === 'deny' ? `${list}\n${unauthorized ? STOP : RETRY}` : list;
   return { agent, confirm: [list, said].filter(Boolean).join('\n'), user: problem };

@@ -10,11 +10,15 @@ import * as pi from './pi.mjs';
 const READERS = { claude, codex, antigravity, pi };
 
 async function readClient(name, { since, home, env }) {
-  const reader = READERS[name]; const root = reader.root(home, env); const c = new Collector(name, since);
+  const reader = READERS[name];
+  const root = reader.root(home, env);
+  const c = new Collector(name, since);
   const done = (status, reason = '') => ({ client: name, status, reason, ops: c.ops, messages: c.messages, stats: c.stats });
   try {
     fs.statSync(root);
-  } catch (e) { return e.code === 'ENOENT' ? done('no data') : done('unreadable', e.message); }
+  } catch (e) {
+    return e.code === 'ENOENT' ? done('no data') : done('unreadable', e.message);
+  }
   const failed = [];
   try {
     const roots = reader.folders ? reader.folders.map((f) => path.join(root, f)).filter((f) => fs.existsSync(f)) : [root];
@@ -24,18 +28,25 @@ async function readClient(name, { since, home, env }) {
         if (fs.statSync(file).mtimeMs < since) continue;
         c.stats.files++;
         await reader.read(file, c);
-      } catch (e) { failed.push(e.message); }
+      } catch (e) {
+        failed.push(e.message);
+      }
     }
-  } catch (e) { return done('unreadable', e.message); }
+  } catch (e) {
+    return done('unreadable', e.message);
+  }
   c.finish();
-  if (failed.length) return done(c.ops.length || c.messages.length ? 'partly unreadable' : 'unreadable', `${failed.length} file(s): ${failed[0]}`);
+  if (failed.length)
+    return done(c.ops.length || c.messages.length ? 'partly unreadable' : 'unreadable', `${failed.length} file(s): ${failed[0]}`);
   if (!c.stats.files) return done('no data');
   if (!c.known) return done('unknown format', `${c.stats.files} file(s) held no record this version understands`);
   const { badLines, unparsed } = c.stats;
-  const { withoutProject, withoutResult } = c.stats; const reasons = [];
+  const { withoutProject, withoutResult } = c.stats;
+  const reasons = [];
   if (badLines || unparsed) reasons.push(`${badLines} line(s) and ${unparsed} command(s) could not be read`);
   // An operation that was cut off has no result, so a few are normal. Without results, failures cannot be found.
-  if (withoutResult > 2 && withoutResult > c.ops.length / 5) reasons.push(`${withoutResult} of ${c.ops.length} operation(s) have no readable result, so their errors are not counted`);
+  if (withoutResult > 2 && withoutResult > c.ops.length / 5)
+    reasons.push(`${withoutResult} of ${c.ops.length} operation(s) have no readable result, so their errors are not counted`);
   if (withoutProject) reasons.push(`the project of ${withoutProject} session(s) is unknown`);
   if (reasons.length) return done('partly unreadable', reasons.join('; '));
   return done('ok');
