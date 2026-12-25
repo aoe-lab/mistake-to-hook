@@ -15,10 +15,12 @@ export const CUES = /不要|别再|不能|不对|错了|搞错|为什么又|怎�
 
 const cut = (t, n) => { const s = t.replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n)}…` : s; };
 
+// "(eval):1: ", "zsh:1: " and "/bin/bash: line 1: " name the shell of one client, not the error.
+const SHELL_PREFIX = /^(?:\(eval\)|(?:\S*\/)?(?:zsh|bash|sh|dash))(?::\s*(?:line )?\d+)?:\s*/;
 export function errorKey(op) {
   const lines = op.output.split('\n').map((l) => l.trim()).filter(Boolean);
   const line = lines.find((l) => /error|not found|no matches|denied|not permitted|cannot|can't|fail|blocked|invalid|refused/i.test(l)) ?? lines[0] ?? '';
-  return `${op.type}:${line.replace(/(["'`]).*?\1/g, '<q>').replace(/(?:[A-Za-z]:)?[~.]?[\\/][^\s:,;)]+/g, '<path>').replace(/\b[0-9a-f]{7,}\b/gi, '<hex>').replace(/\d+/g, '<n>').replace(/(no matches found:).*/i, '$1 <pattern>').slice(0, 160)}`;
+  return `${op.type}:${line.replace(SHELL_PREFIX, '').replace(/(["'`]).*?\1/g, '<q>').replace(/(?:[A-Za-z]:)?[~.]?[\\/][^\s:,;)]+/g, '<path>').replace(/\b[0-9a-f]{7,}\b/gi, '<hex>').replace(/\d+/g, '<n>').replace(/(no matches found:).*/i, '$1 <pattern>').slice(0, 160)}`;
 }
 
 export function errorGroups(ops) {

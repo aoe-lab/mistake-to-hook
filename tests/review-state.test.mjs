@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { replay } from '../skills/mistake-to-hook/scripts/lib/replay.mjs';
 import { load, markScanned, recordVerdict, reject, saveDraft } from '../skills/mistake-to-hook/scripts/lib/review-state.mjs';
+import { createRun, saveConsent } from '../skills/mistake-to-hook/scripts/lib/run.mjs';
 import { inHome } from '../skills/mistake-to-hook/scripts/lib/store.mjs';
 import { agreedRun, draft, FAIL, makeSafe, PASS, review } from './helpers/drafts.mjs';
 import { claudeSession, home, noMatch } from './helpers/sessions.mjs';
@@ -67,11 +68,20 @@ test('incomplete drafts are refused', async () => {
 test('an effect review of an unauthorized operation must list what is not covered', async () => {
   const run = await start(); const d = draft({ kind: 'unauthorized', words: ['ls'], errorPattern: null }); makeSafe(d, run); replay(d.id);
   assert.equal(review(d.id, 'effect', PASS, 'reviewer-1').stage, 'draft');
-  makeSafe(d, run); replay(d.id); assert.equal(review(d.id, 'effect', { ...PASS, notCovered: [] }, 'reviewer-1').stage, 'ready');
+  makeSafe(d, run); const judged = Object.fromEntries(replay(d.id).pending.map((p) => [p.ref, 'correct']));
+  assert.equal(review(d.id, 'effect', { ...PASS, judged, notCovered: [] }, 'reviewer-1').stage, 'ready');
 });
 
 test('a draft must say who reviewed its code', async () => {
   const run = await start();
   for (const codeReview of [undefined, { by: 'x' }, { by: 'none', findings: [] }, { by: 'x', findings: [{ problem: 'p' }] }]) assert.throws(() => saveDraft(draft({ codeReview }), run), /codeReview/);
   saveDraft(draft({ codeReview: { by: 'none', reason: 'no subagents here', findings: [] } }), run);
+});
+
+test('a new scan does not reset the revisions, but an old rejection does not count for ever', async () => {
+  const h = home(); claudeSession(h, 's1', '/p', ['x', noMatch('a*')]); let run = await agreedRun(h); const again = async () => { ({ run } = await createRun({ home: h, env: {}, days: 7 })); saveConsent(run, {}); };
+  for (let i = 0; i < 3; i++) { saveDraft(draft({ title: `try ${i}` }), run); safety('zsh-glob', FAIL); await again(); }
+  assert.throws(() => saveDraft(draft(), run), /was dropped/);
+  const file = inHome('drafts/zsh-glob/state.json'); const s = JSON.parse(fs.readFileSync(file, 'utf8')); for (const e of s.history) e.at = '2020-01-01T00:00:00Z'; fs.writeFileSync(file, JSON.stringify(s));
+  assert.equal(saveDraft(draft(), run).rejections, 0);
 });

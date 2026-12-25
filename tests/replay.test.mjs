@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { replay } from '../skills/mistake-to-hook/scripts/lib/replay.mjs';
-import { tally } from '../skills/mistake-to-hook/scripts/lib/tally.mjs';
+import { tally, toJudge } from '../skills/mistake-to-hook/scripts/lib/tally.mjs';
 import { reviewMaterial } from '../skills/mistake-to-hook/scripts/lib/material.mjs';
 import { load, recordVerdict } from '../skills/mistake-to-hook/scripts/lib/review-state.mjs';
+import { planInstall } from '../skills/mistake-to-hook/scripts/lib/install.mjs';
 import { saveConsent, scoped } from '../skills/mistake-to-hook/scripts/lib/run.mjs';
 import { agreedRun, draft, makeSafe, PASS, review } from './helpers/drafts.mjs';
 import { tempDir } from './helpers/install.mjs';
@@ -36,8 +37,25 @@ test('hits outside the known list wait for the reviewer; the numbers add up', as
   const { r, id } = await setup([{ cmd: 'a' }, { cmd: 'b' }, { cmd: 'c' }, noMatch('z*')], { source: "function check(op) { return op.command === 'pwd' ? null : 'x'; }", examples: ex('ls', 'pwd') });
   assert.equal(r.pending.length, 3); assert.equal(r.correct.length, 1);
   const t = tally(id, { [r.pending[0].ref]: 'correct', [r.pending[1].ref]: 'false' });
-  assert.deepEqual([t.correct, t.false, t.missed, t.undetermined], [2, 1, 0, 1]);
-  assert.equal(t.correct + t.false + t.missed + t.undetermined + t.errors + t.normal, t.operations);
+  assert.deepEqual([t.correct, t.false, t.missed, t.undetermined, t.unsure, t.notReviewed], [2, 1, 0, 0, 1, 0]);
+  assert.equal(t.correct + t.false + t.missed + t.undetermined + t.unsure + t.notReviewed + t.errors + t.normal, t.operations);
+});
+
+test('AE13: a check that stops nearly everything cannot pass while hits are not judged', async () => {
+  const { id, r } = await setup(Array.from({ length: 5 }, (_, i) => ({ cmd: `run ${i}` })), { source: "function check(op) { return op.command === 'pwd' ? null : 'no'; }", examples: ex('ls', 'pwd'), errorPattern: null });
+  const refs = r.pending.map((p) => p.ref); assert.equal(refs.length, 5); assert.equal(tally(id).waitingForReviewer, 5);
+  for (const judged of [undefined, {}, { [refs[0]]: 'false' }, Object.fromEntries(refs.map((x) => [x, 'fine']))]) {
+    assert.throws(() => review(id, 'effect', { ...PASS, judged }), /does not judge/); assert.deepEqual([load(id).state.stage, load(id).state.rejections], ['replayed', 0]);
+  }
+  assert.match(review(id, 'effect', { ...PASS, judged: Object.fromEntries(refs.map((x) => [x, 'false'])) }).history.at(-1).reasons[0], /falseReason/);
+});
+
+test('of very many hits the reviewer judges an even part, and the rest is counted as not reviewed', async () => {
+  const { id, r } = await setup(Array.from({ length: 450 }, (_, i) => ({ cmd: `run ${i}` })), { source: "function check(op) { return op.command === 'pwd' ? null : 'no'; }", examples: ex('ls', 'pwd'), errorPattern: null });
+  const shown = toJudge(r.pending); assert.deepEqual([r.pending.length, shown.length, shown[0].ref, shown.at(-1).ref], [450, 200, r.pending[0].ref, r.pending[447].ref]);
+  const text = fs.readFileSync(reviewMaterial(id, 'effect'), 'utf8'); assert.match(text, /part of 450 hits/); assert.ok(shown.every((p) => text.includes(`"ref":"${p.ref}"`)));
+  const { tally: t } = review(id, 'effect', { ...PASS, judged: Object.fromEntries(shown.map((p) => [p.ref, 'Correct'])) }); assert.deepEqual([t.correct, t.unsure, t.notReviewed], [200, 0, 250]);
+  assert.ok(planInstall({ ids: [id], clients: ['claude'], level: 'user' }).warnings.some((w) => /250 past operation/.test(w)));
 });
 
 test('the check never sees results or later messages', async () => {

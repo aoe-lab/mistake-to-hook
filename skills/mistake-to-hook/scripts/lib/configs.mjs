@@ -30,11 +30,15 @@ export function nodePath(env = process.env) {
   return process.execPath;
 }
 
+/** Homes of version managers, and unlinked Homebrew versions, hold the version in the path. */
+export const pinned = (node) => /[\\/]v?\d+(?:\.\d+)+[\\/]/.test(node);
+
 const quote = (s) => `"${s.replace(/(["\\$`])/g, windows ? '$1' : '\\$1')}"`;
 
 // How the entries of a project name the hook script.
 const FROM_HERE = '.mistake-to-hook/runtime/hook.mjs';
 const FROM_ROOT = `"$(git rev-parse --show-toplevel 2>/dev/null || pwd)/${FROM_HERE}"`;
+const FROM_AGENTS = `../${FROM_HERE}`; // Antigravity starts a hook in the folder of its hooks.json
 const FROM_CLAUDE = `\${CLAUDE_PROJECT_DIR}/${FROM_HERE}`;
 
 /** The entry for a client. Project entries contain no path of this computer. */
@@ -46,20 +50,23 @@ export function entryFor(client, level, dir, node = nodePath()) {
   const handler = { type: 'command', timeout: TIMEOUT_SECONDS };
   if (user) handler.command = `${windows ? 'node' : quote(node)} ${quote(hook)} ${client}`;
   else if (client === 'codex') Object.assign(handler, { command: `node ${FROM_ROOT} codex`, commandWindows: `node ${FROM_HERE} codex` });
-  else handler.command = `node ${FROM_HERE} antigravity`;
+  else handler.command = `node ${FROM_AGENTS} antigravity`;
   return { matcher: MATCHERS[client], hooks: [handler] };
 }
 
+const BOM = /^\uFEFF/;
+/** Numbers JavaScript would write differently, such as 12345678901234567890 or 1.0, keep their text. */
+const keepNumbers = (key, value, context) => (typeof value === 'number' && context?.source !== undefined && String(value) !== context.source ? JSON.rawJSON(context.source) : value);
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 function parse(text, file) {
   let data;
-  try { data = JSON.parse(text); } catch (e) { throw new Error(`${file} is not valid JSON, so nothing was changed: ${e.message}`); }
+  try { data = JSON.parse(text.replace(BOM, ''), keepNumbers); } catch (e) { throw new Error(`${file} is not valid JSON, so nothing was changed: ${e.message}`); }
   if (!isObject(data)) throw new Error(`${file} does not contain a JSON object, so nothing was changed`);
   return data;
 }
 const print = (data, before) => {
   const indent = /^[ \t]+(?=")/m.exec(before ?? '')?.[0] ?? '  ';
-  const text = JSON.stringify(data, null, indent) + (before === null || before.endsWith('\n') ? '\n' : '');
+  const text = (before?.match(BOM)?.[0] ?? '') + JSON.stringify(data, null, indent) + (before === null || before.endsWith('\n') ? '\n' : '');
   return before?.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text;
 };
 /**
@@ -79,7 +86,7 @@ function isOurs(h, dir) {
   const hook = path.join(dir, 'runtime', 'hook.mjs');
   if (Array.isArray(h.args)) return /(?:^|\/)node[\w.-]*$/i.test(slashes(h.command)) && h.args.length === 2 && [slashes(hook), FROM_CLAUDE].includes(slashes(h.args[0])) && h.args[1] === 'claude';
   const script = (c) => /^(?:node|"[^"]*\/node[\w.-]*") (.+) (?:codex|antigravity)$/i.exec(slashes(c))?.[1];
-  return [h.command, ...(h.commandWindows === undefined ? [] : [h.commandWindows])].every((c) => [slashes(quote(hook)), FROM_ROOT, FROM_HERE].includes(script(c)));
+  return [h.command, ...(h.commandWindows === undefined ? [] : [h.commandWindows])].every((c) => [slashes(quote(hook)), FROM_ROOT, FROM_HERE, FROM_AGENTS].includes(script(c)));
 }
 
 /** Adds our entry last, or updates it in place. Returns whether anything changed. */
@@ -143,7 +150,7 @@ export function removeEntry(client, before, dir, file, created = []) {
 /** The Node.js path written in an entry, when it can be read from there. */
 export function registeredNode(client, text) {
   if (client !== 'claude' && client !== 'codex') return undefined;
-  const handlers = JSON.parse(text).hooks.PreToolUse.flatMap((g) => g.hooks ?? []);
+  const handlers = parse(text, client).hooks.PreToolUse.flatMap((g) => g.hooks ?? []);
   if (client === 'claude') return handlers.find((h) => h.args?.[0]?.includes('hook.mjs') && h.args[1] === 'claude')?.command;
   return /"([^"]+)" "[^"]*hook\.mjs" /.exec(handlers.map((h) => h.command).find((c) => c?.includes('hook.mjs')) ?? '')?.[1];
 }

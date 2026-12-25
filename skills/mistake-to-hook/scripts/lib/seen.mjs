@@ -1,4 +1,6 @@
 // Tells when a mistake last happened, and whether newer client versions seem to be free of it.
+import { localDay } from './store.mjs';
+
 const parts = (v) => v.split(/[.+-]/).map((x) => Number.parseInt(x, 10) || 0);
 export function compareVersions(a, b) {
   const [x, y] = [parts(a), parts(b)];
@@ -43,7 +45,7 @@ export function seen({ byClient, order }, hits, match = '', { corrected = false 
     const later = known ? like.filter((o) => rank(o) > last) : [];
     const earlier = like.length - later.length;
     const expected = earlier ? Math.min(1, harm.length / earlier) * later.length : 0;
-    return { client, times: own.length, failed: failed.length, last: latest.time ? new Date(latest.time).toISOString().slice(0, 10) : null, version: latest.version ?? null, newest: newest(all), laterOperations: later.length, maybeFixed: known ? expected >= EXPECTED : null };
+    return { client, times: own.length, failed: failed.length, last: latest.time ? localDay(latest.time) : null, version: latest.version ?? null, newest: newest(all), laterOperations: later.length, maybeFixed: known ? expected >= EXPECTED : null };
   });
 }
 

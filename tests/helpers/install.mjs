@@ -19,13 +19,14 @@ process.env.MISTAKE_TO_HOOK_HOME = tempDir(); // no test may write to the real f
 export const GLOB = { id: 'zsh-glob', title: 'Unmatched wildcard', mode: 'deny', kind: 'syntax', words: [], source: fixture('checks/zsh-glob.js') };
 export const MERGE = { id: 'pr-merge', title: 'Merge without approval', mode: 'ask', kind: 'unauthorized', words: ['merge', '合并'], source: fixture('checks/pr-merge.js') };
 
+export const scriptName = (c) => `${c.id}.${sha256(c.source).slice(0, 12)}.js`;
 /** Lays out an installed directory the way the installer does. */
 export function installed(checks) {
   const dir = tempDir();
   fs.cpSync(RUNTIME, path.join(dir, 'runtime'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'checks'));
-  for (const c of checks) fs.writeFileSync(path.join(dir, 'checks', `${c.id}.js`), c.source);
-  fs.writeFileSync(path.join(dir, 'registry.json'), JSON.stringify({ version: 1, checks: checks.map(({ source, ...c }) => ({ types: ['shell', 'edit'], clients: ['claude', 'codex', 'antigravity', 'pi'], enabled: true, ...c, sha256: sha256(source) })) }));
+  for (const c of checks) fs.writeFileSync(path.join(dir, 'checks', scriptName(c)), c.source);
+  fs.writeFileSync(path.join(dir, 'registry.json'), JSON.stringify({ version: 1, checks: checks.map(({ source, ...c }) => ({ types: ['shell', 'edit'], clients: ['claude', 'codex', 'antigravity', 'pi'], enabled: true, ...c, sha256: sha256(source), file: scriptName({ id: c.id, source }) })) }));
   return dir;
 }
 

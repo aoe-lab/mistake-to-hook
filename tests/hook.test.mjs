@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { runCheck } from '../skills/mistake-to-hook/scripts/runtime/engine.mjs';
-import { GLOB, MERGE, hookInput, installed, runHook, tempDir } from './helpers/install.mjs';
+import { GLOB, MERGE, hookInput, installed, runHook, scriptName, tempDir } from './helpers/install.mjs';
 
 const line = (o) => `${JSON.stringify(o)}\n`;
 const said = (text, extra = {}) => line({ type: 'user', message: { role: 'user', content: text }, ...extra });
@@ -90,7 +90,7 @@ test('several timeouts stay inside the total limit and keep an earlier denial', 
 
 test('a script changed after approval is not run', () => {
   const dir = installed([GLOB]);
-  fs.appendFileSync(path.join(dir, 'checks/zsh-glob.js'), ' ');
+  fs.appendFileSync(path.join(dir, 'checks', scriptName(GLOB)), ' ');
   const r = runHook(dir, 'claude', hookInput('claude', 'ls foo*', tempDir()));
   assert.equal(decision(r), undefined); assert.match(r.json.systemMessage, /needs a new review/);
 });
@@ -124,6 +124,8 @@ test('pi: denies without a UI, asks with one, and survives its own errors', asyn
   assert.equal(await call('gh pr merge 1', ctx(true, true)), undefined);
   assert.match(asked[0], /测试没问题再合并/);
   assert.match((await call('gh pr merge 1', ctx(true, false))).reason, /Stop here/);
+  const noSession = { ...ctx(true, false), sessionManager: { getBranch: () => { throw new Error('no session'); } } };
+  assert.equal((await call('gh pr merge 1', noSession)).block, true); assert.match(asked.at(-1), /No related message/); // still asks
   assert.equal(await call('ls foo*', ctx(true)), undefined); // bash passes an unmatched wildcard through
   fs.writeFileSync(path.join(dir, 'registry.json'), '{');
   assert.equal(await call('gh pr merge 1', ctx(true)), undefined);

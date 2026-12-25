@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CAN_ASK, CAN_NOTE, CLIENTS } from '../runtime/adapters.mjs';
-import { loadRegistry, scriptFile, sha256 } from '../runtime/engine.mjs';
-import { addEntry, configFile, entryFor, hasEntry, registeredNode, removeEntry } from './configs.mjs';
+import { loadRegistry, SCRIPT_FILE, sha256 } from '../runtime/engine.mjs';
+import { addEntry, configFile, entryFor, hasEntry, nodePath, pinned, registeredNode, removeEntry } from './configs.mjs';
 import { requireStage, setStage } from './review-state.mjs';
 import { home, inHome, readJson, writeFile, writeJson } from './store.mjs';
 
@@ -21,7 +21,7 @@ const records = () => readJson(inHome('installed.json'), {});
 const AFTER = {
   claude: 'New sessions use the hook. Check it with /hooks.',
   codex: 'Open /hooks in Codex and trust the new entry. Until then the hook does not run.',
-  antigravity: 'New sessions use the hook. This client was not tested with a real installation.',
+  antigravity: 'New sessions use the hook. Try it once: refusing is not confirmed in this client yet.',
   pi: 'Run /reload or start a new session.',
 };
 const PROJECT_TRUST = { claude: 'Claude Code must trust this folder.', codex: 'Codex must also trust this project.', antigravity: 'Antigravity must trust this folder.', pi: 'pi must trust this project.' };
@@ -103,10 +103,10 @@ const approvedFile = (sha) => inHome('approved', `${sha}.js`);
 /** The reviewed draft, or else the version that is already installed, so that an installation can be repaired without the draft. */
 function versionOf(at, registry, id) {
   let problem;
-  try { const { source, meta, state } = requireStage(id, ['ready', 'installed'], 'install'); return { from: 'draft', source, ...meta, hash: state.hash }; } catch (e) { problem = e; }
+  try { const { source, meta, state } = requireStage(id, ['ready', 'installed'], 'install'); return { from: 'draft', source, ...meta, hash: state.hash, tally: state.tally }; } catch (e) { problem = e; }
   const old = registry.checks.find((c) => c.id === id);
   if (!old) throw problem;
-  const source = [path.join(at.dir, 'checks', scriptFile(old)), approvedFile(old.sha256)].map(read).find((s) => s !== null && sha256(s) === old.sha256);
+  const source = [path.join(at.dir, 'checks', old.file), approvedFile(old.sha256)].map(read).find((s) => s !== null && sha256(s) === old.sha256);
   if (source === undefined) throw new Error(`the approved version of "${id}" is not on this computer; review its current script as a new check instead`);
   return { ...old, from: 'installed', source, hash: old.sha256 };
 }
@@ -116,7 +116,7 @@ export function planInstall({ ids, clients, level, project }) {
   if (!ids?.length || !clients?.length) throw new Error('choose at least one check and one client');
   for (const c of clients) if (!CLIENTS.includes(c)) throw new Error(`unknown client "${c}"`);
   const registry = registryOf(at);
-  contained(at, registry.checks.map(scriptFile));
+  contained(at, registry.checks.map((c) => c.file));
   const warnings = [];
   const checks = ids.map((id) => {
     const meta = versionOf(at, registry, id); const { source, hash, from } = meta;
@@ -135,6 +135,7 @@ export function planInstall({ ids, clients, level, project }) {
       const lost = old.clients.filter((c) => !used.includes(c));
       if (lost.length) warnings.push(`"${old.title}" stops working in ${lost.join(', ')}; choose these clients too to keep it there`);
     }
+    if (meta.tally?.notReviewed) warnings.push(`"${meta.title}" stops ${meta.tally.notReviewed} past operation(s) that nobody judged; it may be too broad`);
     if (old?.enabled === false) warnings.push(`"${old.title}" is turned off and stays off until you enable it`);
     return { id, title: meta.title, mode: meta.mode, clients: used, hash, from, changed, file: itemOf(id, meta).file, source };
   });
@@ -153,10 +154,11 @@ export function planInstall({ ids, clients, level, project }) {
   }
   const files = [path.join(at.dir, 'registry.json'), ...(level === 'project' ? [path.join(at.dir, '.gitattributes')] : []), ...checks.map((c) => path.join(at.dir, 'checks', c.file)), ...runtimeFiles().map((f) => path.join(at.dir, 'runtime', f))];
   if (level === 'user' && clients.includes('antigravity')) warnings.push('Antigravity shares user-level hooks between its CLI, IDE and desktop app, so the check applies to all three.');
+  if (level === 'user' && pinned(nodePath()) && targets.some((t) => t.client !== 'pi' && !t.removes)) warnings.push(`The hook starts Node.js from ${nodePath()}. If you remove that version, the checks stop running; install again to repair them.`);
   if (level === 'project') warnings.push('Once .mistake-to-hook/ is committed, everyone who trusts this project runs its code on their computer. The recorded SHA-256 does not mean they approved it. Review changes to that folder as executable code.');
   if (level === 'project' && clients.includes('codex')) warnings.push('On Windows, Codex finds this hook only when it is started in the project folder.');
   // Checks that came with the repository start running too, and this user has not seen them.
-  const alsoActive = level === 'project' ? registry.checks.filter((c) => !ids.includes(c.id) && c.enabled !== false && c.clients.some((k) => clients.includes(k))).map((c) => ({ id: c.id, title: c.title, mode: c.mode, clients: c.clients, source: read(path.join(at.dir, 'checks', scriptFile(c))) })) : [];
+  const alsoActive = level === 'project' ? registry.checks.filter((c) => !ids.includes(c.id) && c.enabled !== false && c.clients.some((k) => clients.includes(k))).map((c) => ({ id: c.id, title: c.title, mode: c.mode, clients: c.clients, source: read(path.join(at.dir, 'checks', c.file)) })) : [];
   if (alsoActive.length) warnings.push(`the project already holds ${alsoActive.length} other check(s) that will run as well; see alsoActive`);
   const plan = savePlan({ kind: 'install', ...at, checks: checks.map(({ source, ...c }) => c), targets, registry: registryDigest(at.dir) });
   return { plan, level, folder: at.dir, checks, configs: targets.map(({ real, digest: d, ...t }) => ({ ...t, ...(real !== t.file ? { writesTo: real } : {}) })), files, ...(alsoActive.length ? { alsoActive } : {}), warnings };
@@ -180,7 +182,7 @@ export function applyInstall(planId) {
     const v = versionOf(plan, before, c.id); if (v.hash !== c.hash || v.from !== c.from) throw new Error(`"${c.id}" changed after you saw the plan`);
     return { ...v, use: c.clients };
   });
-  contained(plan, [...before.checks.map(scriptFile), ...plan.checks.map((c) => c.file)]);
+  contained(plan, [...before.checks.map((c) => c.file), ...plan.checks.map((c) => c.file)]);
   // New scripts get new names, so what is installed keeps working until the registry is replaced at the end.
   if (plan.level === 'project') put(plan, path.join(plan.dir, '.gitattributes'), ATTRIBUTES);
   for (const v of versions) { writeFile(approvedFile(v.sha256 ?? sha256(v.source)), v.source); put(plan, path.join(plan.dir, 'checks', itemOf(v.id, v).file), v.source); }
@@ -232,16 +234,16 @@ function takeEntry(t, plan) {
 }
 
 /** Deletes script versions that no listed check uses. Only names this project gives are touched. */
-function dropScripts(at, checks, ids = checks.map((c) => c.id)) {
-  const dir = path.join(at.dir, 'checks'); const used = new Set(checks.map(scriptFile));
-  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if ((/^[a-z0-9][a-z0-9-]{0,60}\.[0-9a-f]{12}\.js$/.test(f) || ids.some((i) => f === `${i}.js`)) && !used.has(f)) fs.rmSync(path.join(dir, f), { force: true });
+function dropScripts(at, checks) {
+  const dir = path.join(at.dir, 'checks'); const used = new Set(checks.map((c) => c.file));
+  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if (SCRIPT_FILE.test(f) && !used.has(f)) fs.rmSync(path.join(dir, f), { force: true });
 }
 
 export function planUninstall({ ids, level, project }) {
   const at = place(level, project); const { checks } = registryOf(at);
   const chosen = ids?.length ? ids : checks.map((c) => c.id);
   for (const id of chosen) if (!checks.some((c) => c.id === id)) throw new Error(`"${id}" is not installed at this level`);
-  contained(at, checks.map(scriptFile));
+  contained(at, checks.map((c) => c.file));
   const left = checks.filter((c) => !chosen.includes(c.id)); const warnings = [];
   const targets = CLIENTS.filter((c) => !left.some((k) => k.clients.includes(c))).flatMap((c) => {
     const file = configFile(c, at.level, at.project); if (!fs.existsSync(file)) return [];
@@ -260,7 +262,7 @@ export function planUninstall({ ids, level, project }) {
 
 export function applyUninstall(planId) {
   const plan = takePlan(planId, 'uninstall');
-  contained(plan, registryOf(plan).checks.map(scriptFile));
+  contained(plan, registryOf(plan).checks.map((c) => c.file));
   unchanged(plan);
   const results = plan.targets.map((t) => takeEntry(t, plan));
   const failed = results.filter((r) => !r.ok).map((r) => r.client);
@@ -269,8 +271,8 @@ export function applyUninstall(planId) {
   const removed = registry.checks;
   registry.checks = registry.checks.flatMap((c) => { if (!plan.ids.includes(c.id)) return [c]; const clients = c.clients.filter((k) => failed.includes(k)); return clients.length ? [{ ...c, clients }] : []; });
   if (registry.checks.length || failed.length) putRegistry(plan, registry);
-  for (const c of removed) if (!registry.checks.some((k) => k.id === c.id)) fs.rmSync(path.join(plan.dir, 'checks', scriptFile(c)), { force: true });
-  dropScripts(plan, registry.checks, removed.map((c) => c.id));
+  for (const c of removed) if (!registry.checks.some((k) => k.id === c.id)) fs.rmSync(path.join(plan.dir, 'checks', c.file), { force: true });
+  dropScripts(plan, registry.checks);
   if (!registry.checks.length && !failed.length) removeFiles(plan);
   return { results, warnings: plan.warnings };
 }
@@ -292,7 +294,7 @@ export function setEnabled({ id, enabled, level, project }) {
 /** Installed checks at one level, with everything that would stop them from working. */
 export function list({ level, project }) {
   const at = place(level, project); const { checks } = registryOf(at); const problems = [];
-  contained(at, checks.map(scriptFile));
+  contained(at, checks.map((c) => c.file));
   const config = (file) => read(at.level === 'project' ? inside(at.project, file) : file);
   const clients = CLIENTS.filter((c) => checks.some((k) => k.clients.includes(c)));
   for (const f of checks.length ? runtimeFiles() : []) {
@@ -309,5 +311,5 @@ export function list({ level, project }) {
       if (command && path.isAbsolute(command) && !fs.existsSync(command)) problems.push(`${c}: Node.js is no longer at ${command}; install again to repair it`);
     } catch (e) { problems.push(`${c}: ${e.message}`); }
   }
-  return { level, folder: at.dir, checks: checks.map((c) => { const script = path.join(at.dir, 'checks', scriptFile(c)); const s = read(script); return { id: c.id, script, title: c.title, mode: c.mode, clients: c.clients, status: s === null ? 'script missing' : sha256(s) !== c.sha256 ? 'changed after approval, needs a new review' : c.enabled ? 'on' : 'off' }; }), problems };
+  return { level, folder: at.dir, checks: checks.map((c) => { const script = path.join(at.dir, 'checks', c.file); const s = read(script); return { id: c.id, script, title: c.title, mode: c.mode, clients: c.clients, status: s === null ? 'script missing' : sha256(s) !== c.sha256 ? 'changed after approval, needs a new review' : c.enabled ? 'on' : 'off' }; }), problems };
 }

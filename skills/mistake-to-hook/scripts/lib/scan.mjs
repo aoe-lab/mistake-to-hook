@@ -1,4 +1,5 @@
-// First filter before the independent review: looks for names a check has no reason to use.
+// First filter before the independent review: looks for names a check has no reason to use. It is not a barrier:
+// a name can be built from parts. What keeps a check inside is the empty context in runtime/engine.mjs.
 const BANNED = ['import', 'require', 'process', 'eval', 'Function', 'globalThis', 'fetch', 'XMLHttpRequest', 'WebSocket', 'Buffer', 'module', 'exports', 'setTimeout', 'setInterval', '__tools', 'async', 'await'];
 const PROPERTIES = ['constructor', '__proto__', 'prototype'];
 const REGEX_BEFORE = /(?:^|[=(,;:!&|?{}[+\-*%~^<>]|\b(?:return|typeof|case|in|of|do|else))\s*$/;
@@ -52,7 +53,6 @@ export function scanCheck(source) {
   if (/\\u/.test(code)) blocked.push('escaped identifier');
   for (const w of [...BANNED, ...PROPERTIES]) if (new RegExp(`(?<![\\w$])${w.replace('$', '\\$')}(?![\\w$])`).test(code)) blocked.push(w);
   for (const m of source.matchAll(/\[\s*(['"`])((?:\\.|(?!\1).)*)\1\s*\]/g)) if (PROPERTIES.includes(m[2]) || /\\/.test(m[2])) blocked.push(`["${m[2]}"]`);
-  if (/[\w$)\]]\s*(?:\?\.)?\[[^\]]*(?:""|''|``)[^\]]*\+|[\w$)\]]\s*(?:\?\.)?\[[^\]]*\+\s*(?:""|''|``)/.test(code) || /[\w$)\]]\s*(?:\?\.)?\[[^\]]*`[^\]]*\$\{/.test(code)) blocked.push('property name built from strings');
   if (!/(?:function\s+check\s*\(|(?:const|let|var)\s+check\s*=)/.test(code)) blocked.push('no check function');
   const text = literals.join('\n');
   const mentioned = [...BANNED, ...PROPERTIES].filter((w) => new RegExp(`(?<![\\w$])${w}(?![\\w$])`).test(text));

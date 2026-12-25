@@ -185,3 +185,11 @@ test('a handler the user added to our Antigravity entry survives', async () => {
   const c = json(file); const mine = { command: 'echo mine' }; c['mistake-to-hook'].PreToolUse[0].hooks.push(mine); fs.writeFileSync(file, JSON.stringify(c));
   install(['antigravity']); applyUninstall(planUninstall({ level: 'user' }).plan); assert.deepEqual(json(file)['mistake-to-hook'].PreToolUse[0].hooks, [mine]);
 });
+
+test('secrets in the options of common programs are masked, and the same options elsewhere are not', () => {
+  for (const c of ['aws configure set aws_secret_access_key hunter2', 'aws configure set default.aws_session_token hunter2 --profile x', 'docker login -u me -p hunter2 ghcr.io', 'docker login -phunter2', 'helm registry login r.io -u me -p "hunter2"', 'redis-cli -h db -a hunter2 ping', 'openssl enc -aes-256-cbc -k hunter2 -in f', 'openssl rsa -passin pass:hunter2 -in k', 'curl https://hooks.slack.com/services/T0/B0/hunter2 -d x', 'curl -H "X-Custom-Auth: hunter2 x" u']) {
+    const r = redact(`${c} && gh pr merge 5`); assert.ok(!r.includes('hunter2'), r); assert.match(r, /&& gh pr merge 5$/);
+  }
+  for (const c of ['docker run -p 80:80 x', 'docker login ghcr.io && docker run -p 80:80 x', 'redis-cli ping; ls -a src', 'openssl x509 -in f -noout', 'aws configure set region us-east-1', 'grep "auth: none" f', 'sed -n "s/key-id: a/b/p" f']) assert.equal(redact(c), c);
+  const start = performance.now(); for (const c of ['docker login ', 'redis-cli ', 'openssl ']) redact(c.repeat(20000)); assert.ok(performance.now() - start < 3000);
+});

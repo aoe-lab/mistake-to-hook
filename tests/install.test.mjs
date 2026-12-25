@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { beforeEach, test } from 'node:test';
 import { applyInstall, applyUninstall, list, planInstall, planUninstall, setEnabled } from '../skills/mistake-to-hook/scripts/lib/install.mjs';
-import { configFile, entryFor, hasEntry } from '../skills/mistake-to-hook/scripts/lib/configs.mjs';
+import { configFile, entryFor, hasEntry, pinned } from '../skills/mistake-to-hook/scripts/lib/configs.mjs';
 import { fromTool, TOOLS } from '../skills/mistake-to-hook/scripts/runtime/operation.mjs';
 import { runChecks } from '../skills/mistake-to-hook/scripts/runtime/engine.mjs';
 import { load } from '../skills/mistake-to-hook/scripts/lib/review-state.mjs';
@@ -178,7 +178,7 @@ test('the entries cover every tool a check can judge, and project entries run', 
   const hook = (client) => { const d = json(configFile(client, 'project', p)); return (client === 'antigravity' ? d['mistake-to-hook'] : d.hooks).PreToolUse[0].hooks[0]; };
   const c = hook('claude'); assert.equal(run1('claude', c.command, c.args.map((a) => a.replace('${CLAUDE_PROJECT_DIR}', p)), sub).hookSpecificOutput.permissionDecision, 'deny');
   const x = hook('codex'); assert.equal(run1('codex', windows ? x.commandWindows : x.command, [], windows ? p : sub, true).hookSpecificOutput.permissionDecision, 'deny');
-  assert.equal(run1('antigravity', hook('antigravity').command, [], p, true).decision, 'deny');
+  assert.equal(run1('antigravity', hook('antigravity').command, [], path.join(p, '.agents'), true).decision, 'deny');
 });
 
 test('the pi file of a project loads, and a file the user wrote is left alone', async () => {
@@ -199,9 +199,15 @@ test('an entry is ours whatever the Node.js program is called', () => {
   }
 });
 
-test('an installation of the previous version is upgraded and removed completely', () => {
-  install(['claude']); const r = json(inHome('registry.json')); const [c] = r.checks; fs.renameSync(inHome('checks', c.file), inHome('checks', 'zsh-glob.js')); delete c.file; write(inHome('registry.json'), r);
-  assert.equal(list({ level: 'user' }).checks[0].status, 'on'); install(['claude']); assert.equal(list({ level: 'user' }).checks[0].status, 'on'); uninstall(); assert.ok(!fs.existsSync(inHome('checks')));
+test('numbers, a byte-order mark and the final newline of a config survive', () => {
+  const before = '\uFEFF{\n  "big": 12345678901234567890,\n  "one": 1.0\n}\n'; write(claude, before); install(['claude']);
+  const text = fs.readFileSync(claude, 'utf8'); assert.match(text, /^\uFEFF\{\n {2}"big": 12345678901234567890,\n {2}"one": 1\.0,/); assert.deepEqual(list({ level: 'user' }).problems, []);
+  uninstall(); assert.equal(fs.readFileSync(claude, 'utf8'), before);
+});
+
+test('a Node.js path that holds a version is recognised', () => {
+  for (const p of ['/u/.nvm/versions/node/v22.1.0/bin/node', '/u/mise/installs/node/24.1/bin/node', 'C:\\nvm\\v22.1.0\\node.exe']) assert.ok(pinned(p), p);
+  for (const p of ['/opt/homebrew/bin/node', '/usr/bin/node', 'C:\\Program Files\\nodejs\\node.exe']) assert.ok(!pinned(p), p);
 });
 
 test('settings that were there before, and entries without a record of their installation, keep everything around them', () => {

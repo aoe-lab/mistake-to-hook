@@ -19,7 +19,7 @@ AI 编程助手会反复犯同样的错误，写在 `CLAUDE.md` 或 `AGENTS.md` 
 安装 mistake-to-hook 这个 skill，然后开始运行。
 
 1. 执行 `node --version`。如果没有 Node.js，或者版本低于 22，告诉我怎么安装，然后停下。
-2. 执行 `npx -y skills add aoe-lab/mistake-to-hook -g -y`。如果失败，把报错给我看，然后停下。
+2. 执行 `npx -y skills add aoe-lab/mistake-to-hook -g -y -a claude-code -a codex -a antigravity-cli -a pi`。如果失败，把报错给我看，然后停下。
 3. 完整阅读 `~/.agents/skills/mistake-to-hook/SKILL.md`。如果文件不在那里，就用安装程序显示的目录。
 4. 按照这个文件，从我最近 7 天的会话里找出你反复犯的错误。
 
@@ -33,10 +33,10 @@ skill 要求停下来问我的地方，都要等我回答。我看过代码并�
 需要 Node.js 22 或更高版本。
 
 ```sh
-npx skills add aoe-lab/mistake-to-hook -g
+npx skills add aoe-lab/mistake-to-hook -g -a claude-code -a codex -a antigravity-cli -a pi
 ```
 
-在名称后面加 `#<标签>` 可以固定版本。然后在客户端里说：
+然后在客户端里说：
 
 > 用 mistake-to-hook 找出你最近 30 天反复犯的错误，做成 hook。
 
@@ -46,7 +46,7 @@ npx skills add aoe-lab/mistake-to-hook -g
 
 过程中会停下来问你三次：
 
-1. **模型读取会话内容之前**：脚本已经在本机扫描了会话，并在 `~/.mistake-to-hook` 存了一份遮盖过密钥的副本。这时列出每个客户端和项目有多少内容，你可以排除一部分。模型已经看到这份项目目录和数量的清单，但还没有看到会话里的文字。排除一个目录时，它下面的所有项目也会一起排除。
+1. **模型读取会话内容之前**：脚本已经在本机扫描了会话，并在 `~/.mistake-to-hook` 存了一份遮盖过密钥的副本。这时列出每个客户端和项目有多少内容，你可以排除一部分。模型已经看到这份项目目录和数量的清单，但还没有看到会话里的文字。排除一个目录时，它下面的所有项目也会一起排除。你排除的内容，会在模型开始阅读之前从这份副本里删掉。
 2. **看完报告**：由你选择拦哪些错误、装在哪里、用于哪些客户端、怎么拦。
 3. **安装之前**：给你看完整代码、用你自己的历史记录测试的结果，以及会改动的每个文件。
 
@@ -81,18 +81,20 @@ npx skills add aoe-lab/mistake-to-hook -g
 | | Claude Code | Codex | Antigravity CLI | pi |
 |---|---|---|---|---|
 | 直接拒绝 | 支持 | 支持 | 支持 | 支持 |
-| 先问你 | 支持 | 不支持，改为拒绝 | 支持 | 支持 |
+| 先问你 | 支持 | 不支持，改为拒绝 | 支持，但跳过权限确认时无效 | 支持 |
 | 只提醒 | 支持 | 支持 | 不支持 | 支持 |
 | 安装之后 | 无 | 在 `/hooks` 里信任 | 无 | `/reload` |
 
 装到项目级时，每个客户端都要先信任该项目。
 
-**没有用真实程序测试过的：** Antigravity CLI，以及 Windows 上的所有客户端。这些只按官方文档实现。在 Linux 上，自动测试已通过，用户级 hook 能在 Claude Code 里拦住真实操作；Codex 能识别这个 skill，但它的 hook 还没有在 Linux 上测过。另外，Claude Code 和 Codex 拦截 `gh pr merge`，以及 Codex 和 pi 从用户级配置加载 hook，还没有在真实会话里验收。
+**没有用真实程序测试过的：** Windows 上的所有客户端。在 Antigravity CLI 1.6.4 里，项目级 hook 能启动并收到命令，但在交互会话里拒绝和询问还没有验收。在 Linux 上，自动测试已通过，用户级 hook 能在 Claude Code 里拦住真实操作；Codex 能识别这个 skill，但它的 hook 还没有在 Linux 上测过。另外，Claude Code 和 Codex 拦截 `gh pr merge`，以及 Codex 和 pi 从用户级配置加载 hook，还没有在真实会话里验收。
 
 ## 限制
 
 - hook 用来防止误操作，拦不住有意绕过的人。检查脚本没有与你的电脑隔离，靠独立审查和你自己查看代码来把关。
-- 检查脚本出错或超时的时候，操作照常执行，你会看到提示。
+- 检查脚本出错或超时的时候，操作照常执行，你会看到提示。在 pi 里，检查脚本在 pi 的进程里运行，占用内存过多时会影响 pi。
+- 脚本只保证审查按顺序进行，并且针对当前版本。审查者是不是另一个会话，取决于你的 agent。
+- 用户级 hook 会记住 Node.js 的位置。如果你用 nvm 之类的版本管理工具，又删掉了那个版本，检查就会停止运行，让 agent 重新安装一次即可。
 - 有些错误，客户端升级后可能已经修好。报告会写出每个错误最后一次出现的时间和客户端版本，但 pi 和 Antigravity CLI 的会话里没有版本号。
 - 需要判断力的错误，例如理解错需求，只会列在报告里。
 - 不会因为缺少关键词而丢掉你的纠正，关键词只决定先读哪些。仓库里标注的 44 条样例中，27 条会优先读到，17 条可能排到后面的批次。

@@ -8,6 +8,9 @@ import { recentUserWords } from './transcript.mjs';
 
 const dir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
+/** The entries of the current session, or null. Without them the user is still asked, only without a quote. */
+const entries = (ctx) => { try { return ctx.sessionManager.getBranch(); } catch { return null; } };
+
 export default function mistakeToHook(pi) {
   const notes = new Map();
   pi.on('tool_call', async (event, ctx) => {
@@ -17,7 +20,7 @@ export default function mistakeToHook(pi) {
       if (!op) return undefined;
       const result = runChecks(dir, { ...op, client: 'pi', cwd: ctx.cwd, shell: op.shell ?? shellOf('pi') });
       const words = result.hits.filter((h) => h.kind === 'unauthorized').flatMap((h) => h.words);
-      const quote = words.length ? recentUserWords('pi', ctx.sessionManager.getBranch(), words) : null;
+      const quote = words.length ? recentUserWords('pi', entries(ctx), words) : null;
       const mode = effectiveMode('pi', result.mode, ctx.hasUI);
       const text = describe(result, mode, quote);
       if (text.user) tell(text.user);

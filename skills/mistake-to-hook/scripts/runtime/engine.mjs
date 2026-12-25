@@ -12,8 +12,8 @@ const STRICTNESS = ['note', 'ask', 'deny'];
 const MAX_ENTRIES = 20000;
 
 export const CHECK_ID = /^[a-z0-9][a-z0-9-]{0,60}$/;
-/** File name of an installed script. New versions get a new name, so replacing the registry switches all of them at once. */
-export const scriptFile = (c) => c.file ?? `${c.id}.js`;
+/** File names of installed scripts. New versions get a new name, so replacing the registry switches all of them at once. */
+export const SCRIPT_FILE = /^[a-z0-9][a-z0-9-]{0,60}\.[0-9a-f]{12}\.js$/;
 
 export const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
 
@@ -113,7 +113,7 @@ export function loadRegistry(dir) {
   if (!fs.existsSync(file)) return { version: 1, checks: [] };
   const data = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (data?.version !== 1 || !Array.isArray(data.checks)) throw new Error('registry.json has an unknown format');
-  for (const c of data.checks) if (!CHECK_ID.test(c?.id) || !Array.isArray(c.clients) || !Array.isArray(c.types) || (c.file !== undefined && !/^[a-z0-9][a-z0-9-]{0,60}\.[0-9a-f]{12}\.js$/.test(c.file))) throw new Error('registry.json holds an invalid check');
+  for (const c of data.checks) if (!CHECK_ID.test(c?.id) || !Array.isArray(c.clients) || !Array.isArray(c.types) || !SCRIPT_FILE.test(c.file)) throw new Error('registry.json holds an invalid check');
   return data;
 }
 
@@ -127,7 +127,7 @@ export function runChecks(dir, op, { totalMs = TOTAL_LIMIT_MS, now = () => perfo
     const left = deadline - now();
     if (left < 20) { problems.push(`"${c.title}" did not run: out of time`); continue; }
     let source;
-    try { source = fs.readFileSync(path.join(dir, 'checks', scriptFile(c)), 'utf8'); } catch { problems.push(`"${c.title}" did not run: its script is missing`); continue; }
+    try { source = fs.readFileSync(path.join(dir, 'checks', c.file), 'utf8'); } catch { problems.push(`"${c.title}" did not run: its script is missing`); continue; }
     if (sha256(source) !== c.sha256) { problems.push(`"${c.title}" did not run: its script changed after you approved it and needs a new review`); continue; }
     const r = runCheck(source, op, { limitMs: Math.min(left, CHECK_LIMIT_MS) });
     if (r.status === 'hit') hits.push({ id: c.id, title: c.title, mode: c.mode, kind: c.kind, words: c.words ?? [], reason: r.reason });

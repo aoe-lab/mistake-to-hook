@@ -19,7 +19,7 @@ Copy this into Claude Code, Codex, Antigravity CLI or pi. The agent installs the
 Install the mistake-to-hook skill and start it.
 
 1. Run `node --version`. If Node.js is missing or older than 22, tell me how to install it and stop.
-2. Run `npx -y skills add aoe-lab/mistake-to-hook -g -y`. If it fails, show me the error and stop.
+2. Run `npx -y skills add aoe-lab/mistake-to-hook -g -y -a claude-code -a codex -a antigravity-cli -a pi`. If it fails, show me the error and stop.
 3. Read all of `~/.agents/skills/mistake-to-hook/SKILL.md`. If it is not there, use the folder the installer printed.
 4. Follow that file to find the mistakes you kept making in my sessions of the last 7 days.
 
@@ -33,10 +33,10 @@ Your client may ask you to allow the commands and network access. The skill read
 You need Node.js 22 or later.
 
 ```sh
-npx skills add aoe-lab/mistake-to-hook -g
+npx skills add aoe-lab/mistake-to-hook -g -a claude-code -a codex -a antigravity-cli -a pi
 ```
 
-Add `#<tag>` to the name to stay on one version. Then say this in your client:
+Then say this in your client:
 
 > Use mistake-to-hook: find the mistakes you kept making in the last 30 days and turn them into hooks.
 
@@ -46,7 +46,7 @@ Without a number of days, it reads the last 7.
 
 It stops for you three times:
 
-1. **Before a model reads session text**: the script has scanned your sessions on your computer and saved a masked copy in `~/.mistake-to-hook`. You see how much text there is per client and project, and can leave some out. The model has already seen this list of project folders and counts, but no text from the sessions. Leaving out a folder also leaves out every project below it.
+1. **Before a model reads session text**: the script has scanned your sessions on your computer and saved a masked copy in `~/.mistake-to-hook`. You see how much text there is per client and project, and can leave some out. The model has already seen this list of project folders and counts, but no text from the sessions. Leaving out a folder also leaves out every project below it. What you leave out is deleted from the copy before the model reads anything.
 2. **After the report**: you choose what to stop, where, in which clients, and how.
 3. **Before installing**: you see the full code, the test results against your own history, and every file that will change.
 
@@ -81,18 +81,20 @@ Checks are plain functions in `~/.mistake-to-hook/checks`, or in the project's `
 | | Claude Code | Codex | Antigravity CLI | pi |
 |---|---|---|---|---|
 | Refuse | yes | yes | yes | yes |
-| Ask you first | yes | no, refuses | yes | yes |
+| Ask you first | yes | no, refuses | yes, but not when it skips permission prompts | yes |
 | Only note | yes | yes | no | yes |
 | After installing | nothing | trust the hook in `/hooks` | nothing | `/reload` |
 
 At project level, every client must also trust the project.
 
-**Not tested with the real program:** Antigravity CLI, and every client on Windows. Support for them follows the documentation. On Linux, the automated tests pass and user-level hooks stop real operations in Claude Code; Codex finds the skill there, but its hooks are not tested on Linux yet. Also not confirmed in real sessions: stopping `gh pr merge` in Claude Code and Codex, and loading user-level hooks in Codex and pi.
+**Not tested with the real program:** every client on Windows. In Antigravity CLI 1.6.4 a project's hooks start and receive the command, but refusing and asking in an interactive session are not confirmed yet. On Linux, the automated tests pass and user-level hooks stop real operations in Claude Code; Codex finds the skill there, but its hooks are not tested on Linux yet. Also not confirmed in real sessions: stopping `gh pr merge` in Claude Code and Codex, and loading user-level hooks in Codex and pi.
 
 ## Limits
 
 - Hooks prevent accidents. They do not stop someone who wants to get around them, and the checks are not isolated from your computer; the reviews and your own reading are the protection.
-- If a check fails or takes too long, the operation goes ahead and you see a message.
+- If a check fails or takes too long, the operation goes ahead and you see a message. In pi, checks run inside pi itself, so one that uses too much memory affects pi.
+- The script makes sure that the reviews happen in order and are about the current version. That the reviewer really is a separate session depends on your agent.
+- User-level hooks remember where Node.js is. If you use a version manager such as nvm and remove that version, the checks stop running; ask your agent to install them again.
 - A later version of your client may already have fixed a mistake. The report says when each one last happened and on which version, but pi and Antigravity CLI do not record their version.
 - Mistakes that need judgement, such as misreading a requirement, are only reported.
 - Corrections are never dropped by a keyword filter; keywords only decide what is read first. In the 44 labelled samples in this repository, 27 are read first and 17 may come in a later batch.

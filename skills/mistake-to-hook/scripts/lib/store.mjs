@@ -8,6 +8,11 @@ import { CHECK_ID } from '../runtime/engine.mjs';
 export const home = () => process.env.MISTAKE_TO_HOOK_HOME || path.join(os.homedir(), '.mistake-to-hook');
 export const inHome = (...parts) => path.join(home(), ...parts);
 
+export const KEEP_DAYS = 7;
+const two = (n) => String(n).padStart(2, '0');
+/** The day on this computer's calendar, as YYYY-MM-DD. */
+export const localDay = (time) => { const d = new Date(time); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+
 export function ensureDir(dir) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); return dir; }
 
 /** Writes through a temporary file. Keeps the mode of an existing file unless one is given. */

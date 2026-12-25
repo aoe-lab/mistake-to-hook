@@ -2,12 +2,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { readAll } from './readers/index.mjs';
-import { inHome, readJson, writeFile, writeJson } from './store.mjs';
+import { inHome, KEEP_DAYS, localDay, readJson, writeFile, writeJson } from './store.mjs';
 
 const RUN_ID = /^[0-9]{8}-[0-9a-f]{6}$/;
 const file = (run, name) => { if (!RUN_ID.test(run)) throw new Error(`invalid run id "${run}"`); return inHome('runs', run, name); };
 
-const KEEP_DAYS = 7;
 /** Runs, review material and the files an agent prepared in "work" can hold session text, so old ones are deleted. */
 function dropOldRuns() {
   const old = (f) => fs.statSync(f).mtimeMs < Date.now() - KEEP_DAYS * 86400000;
@@ -20,7 +19,7 @@ function dropOldRuns() {
 export async function createRun(options) {
   dropOldRuns();
   const clients = await readAll(options);
-  const run = `${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${crypto.randomBytes(3).toString('hex')}`;
+  const run = `${localDay(Date.now()).replaceAll('-', '')}-${crypto.randomBytes(3).toString('hex')}`;
   const ops = clients.flatMap((c) => c.ops).map((o, i) => ({ ref: `o${i + 1}`, ...o }));
   const messages = clients.flatMap((c) => c.messages);
   const status = clients.map(({ client, status: s, reason, stats }) => ({ client, status: s, reason, stats }));
@@ -28,11 +27,11 @@ export async function createRun(options) {
   return { run, status, sources: overview({ ops, messages }) };
 }
 
-/** Counts by client and project. Contains no session text. */
+/** Counts by client and project. Contains no session text. `characters` is all text that later steps could read. */
 export function overview({ ops, messages }) {
   const groups = new Map();
   const at = (r) => { const k = JSON.stringify([r.client, r.project]); if (!groups.has(k)) groups.set(k, { client: r.client, project: r.project, sessions: new Set(), operations: 0, messages: 0, characters: 0 }); const g = groups.get(k); g.sessions.add(r.session); return g; };
-  for (const o of ops) { const g = at(o); g.operations++; g.characters += o.command.length; }
+  for (const o of ops) { const g = at(o); g.operations++; g.characters += o.command.length + o.output.length + o.files.reduce((n, f) => n + f.text.length, 0); }
   for (const m of messages) { const g = at(m); g.messages++; g.characters += m.text.length; }
   return [...groups.values()].map((g) => ({ ...g, sessions: g.sessions.size })).sort((a, b) => b.characters - a.characters);
 }
@@ -40,6 +39,8 @@ export function overview({ ops, messages }) {
 export function saveConsent(run, { excludeClients = [], excludeProjects = [] }) {
   const records = readJson(file(run, 'records.json')); const covers = membership(records);
   for (const p of excludeProjects) if (!records.ops.concat(records.messages).some((r) => covers(r, p))) throw new Error(`no record belongs to project "${p}"`);
+  const old = readJson(file(run, 'scope.json'), null);
+  if (old?.deleted && (old.excludeClients.some((c) => !excludeClients.includes(c)) || old.excludeProjects.some((p) => !excludeProjects.includes(p)))) throw new Error('what was left out before is already deleted from this run; scan again to include it');
   const scope = { excludeClients, excludeProjects };
   const all = overview(records);
   if (all.length && !overview(within(records, scope)).length) throw new Error(['this leaves nothing to analyse; leaving out a folder also leaves out every project below it', ...leftOut(run, excludeProjects).map((x) => `"${x.folder}" covers ${x.projects} project(s)`)].join('; '));
@@ -80,6 +81,14 @@ export function scoped(run) {
   const scope = readJson(file(run, 'scope.json'), null);
   if (!scope) throw new Error('the user has not agreed to analyse this run yet');
   return within(readJson(file(run, 'records.json')), scope);
+}
+
+/** Deletes what the user left out from the copy on this computer. Runs before the first text is read. */
+export function deleteLeftOut(run) {
+  const scope = readJson(file(run, 'scope.json'), null);
+  if (!scope || scope.deleted || !(scope.excludeClients.length + scope.excludeProjects.length)) return;
+  const kept = scoped(run);
+  writeFile(file(run, 'records.json'), JSON.stringify(kept)); writeJson(file(run, 'scope.json'), { ...scope, deleted: true });
 }
 
 function within({ ops, messages, ...rest }, scope) {

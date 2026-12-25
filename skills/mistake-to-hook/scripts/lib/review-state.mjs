@@ -2,8 +2,8 @@
 import fs from 'node:fs';
 import { CLIENTS } from '../runtime/adapters.mjs';
 import { sha256 } from '../runtime/engine.mjs';
-import { tally } from './tally.mjs';
-import { inHome, readJson, safeId, writeFile, writeJson } from './store.mjs';
+import { notJudged, tally } from './tally.mjs';
+import { inHome, KEEP_DAYS, readJson, safeId, writeFile, writeJson } from './store.mjs';
 
 export const MAX_REVISIONS = 2;
 const MODES = ['deny', 'ask', 'note'];
@@ -44,9 +44,10 @@ export function saveDraft(d, runId) {
   validateDraft(d);
   const { source, ...meta } = { ...d, words: d.words ?? [], errorPattern: d.errorPattern ?? null, run: runId };
   const old = readJson(file(d.id, 'state.json'), null);
-  const sameRun = old && readMeta(d.id).run === runId;
-  if (old?.stage === 'dropped' && sameRun) throw new Error(`"${d.id}" was dropped after ${MAX_REVISIONS} revisions`);
-  const carried = sameRun && old.stage !== 'installed' ? old : null; // revisions are counted within one run
+  // Revisions are counted across scans: a new scan does not make a rejected check better.
+  const recent = old && (readMeta(d.id).run === runId || Date.parse(old.history.at(-1)?.at) > Date.now() - KEEP_DAYS * 86400000);
+  if (old?.stage === 'dropped' && recent) throw new Error(`"${d.id}" was dropped after ${MAX_REVISIONS} revisions; tell the user, and do not bring it back under another id unless they ask`);
+  const carried = recent && old.stage !== 'installed' ? old : null;
   writeFile(file(d.id, 'check.js'), source);
   writeJson(file(d.id, 'meta.json'), meta);
   return save(d.id, { stage: 'draft', hash: contentHash(source, meta), rejections: carried?.rejections ?? 0, session: carried?.session ?? null, history: old?.history ?? [], verdicts: {} });
@@ -95,6 +96,8 @@ export function recordVerdict(id, stage, verdict, session) {
   if (stage === 'effect') {
     const r = readJson(file(id, 'replay.json'));
     if (r.hash !== state.hash) throw new Error(`replay "${id}" again: its content changed`);
+    const open = notJudged(verdict.judged ?? {}, r);
+    if (open.length) throw new Error(`the verdict does not judge ${open.length} hit(s) of "${id}", so nothing was recorded; ask the same reviewer to add them to "judged" as correct, false or unknown: ${open.slice(0, 20).join(', ')}${open.length > 20 ? ', …' : ''}`);
     if (tally(id, verdict.judged ?? {}, r).false && !verdict.falseReason) return reject(id, stage, ['normal operations were stopped and the verdict does not say why that is acceptable (falseReason)']);
     if (r.missed.length && !verdict.missedReason) return reject(id, stage, [`${r.missed.length} known occurrence(s) were missed and the verdict gives no reason`]);
   }
