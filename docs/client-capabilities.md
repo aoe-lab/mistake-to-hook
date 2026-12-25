@@ -2,7 +2,7 @@
 
 日期：2026-12-22。系统：macOS 27.3，Node.js 26.7.0。
 
-测试用的 hook 只拦带有特定标记的 `echo` 命令。Claude Code、Codex 和 pi 的结果来自真实运行；Antigravity CLI 实测了 hook 的启动目录、输入和跳过权限时的表现，其余只依据[官方文档](https://antigravity.google/docs/hooks)。
+测试用的 hook 只拦带有特定标记的 `echo` 命令。Claude Code、Codex 和 pi 的结果来自真实运行；Antigravity CLI 实测了拦住操作、hook 的启动目录、输入和跳过权限时的表现，其余只依据[官方文档](https://antigravity.google/docs/hooks)。
 
 ## 结果
 
@@ -50,9 +50,11 @@ hook 进程在会话的目录里启动，不跟随命令的 `workdir`，所以�
 | 项目 | Claude Code | Codex | pi |
 |---|---|---|---|
 | 没有匹配的通配符被拒绝，AI 看到改法 | 通过 | 通过 | 不适用，pi 用 bash |
-| `gh pr merge` 被拦下，AI 被要求停下 | 待验收：测试机上另有规则先拒绝了命令 | 待验收：原因相同 | 通过，没有界面时改为拒绝 |
+| `gh pr merge` 被拦下，AI 被要求停下 | 待验收：测试机上另有规则先拒绝了命令 | 通过 | 通过，没有界面时改为拒绝 |
 | 装到临时项目，用项目里的条目拦截 | 通过 | 通过，从子目录启动也有效 | 通过 |
-| 装到用户级，由客户端自己读取配置 | 通过（Linux，2.1.357） | 待验收 | 待验收 |
+| 装到用户级，由客户端自己读取配置 | 通过（Linux，2.1.357） | 通过 | 待验收 |
+
+Antigravity CLI 的 hook 在真实会话里拦住过操作；在交互会话里弹确认待验收。项目级条目改为从 `.agents/` 出发之后，只核对过脚本能启动并返回正确结果，还没有在真实会话里重新验收。
 
 以下两次测试都用编造的会话，在 Claude Code 里进行。
 

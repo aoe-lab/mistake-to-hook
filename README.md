@@ -87,7 +87,7 @@ Checks are plain functions in `~/.mistake-to-hook/checks`, or in the project's `
 
 At project level, every client must also trust the project.
 
-**Not tested with the real program:** every client on Windows. In Antigravity CLI 1.6.4 a project's hooks start and receive the command, but refusing and asking in an interactive session are not confirmed yet. On Linux, the automated tests pass and user-level hooks stop real operations in Claude Code; Codex finds the skill there, but its hooks are not tested on Linux yet. Also not confirmed in real sessions: stopping `gh pr merge` in Claude Code and Codex, and loading user-level hooks in Codex and pi.
+**Not tested with the real program:** every client on Windows. In Antigravity CLI, hooks stop real operations; being asked first in an interactive session is not confirmed yet. On Linux, the automated tests pass and user-level hooks stop real operations in Claude Code; Codex finds the skill there, but its hooks are not tested on Linux yet. Also not confirmed in real sessions: stopping `gh pr merge` in Claude Code, and loading user-level hooks in pi.
 
 ## Limits
 

@@ -13,4 +13,4 @@
 - At project level the files can be committed and then apply to everyone who trusts the project. Do not commit them for the user.
 - If a check breaks or takes too long, the operation goes ahead and the user sees a message.
 - These hooks prevent accidents. They do not stop someone who wants to get around them.
-- In Antigravity, recommend "refuse" to users who start it with `--dangerously-skip-permissions`: in 1.6.4 with `-p` the operation then went ahead without a question. Refusing and asking in an interactive session are not confirmed yet.
+- In Antigravity, recommend "refuse" to users who start it with `--dangerously-skip-permissions`: in 1.6.4 with `-p` the operation then went ahead without a question. Asking in an interactive session is not confirmed yet.

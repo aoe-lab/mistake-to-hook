@@ -87,7 +87,7 @@ npx skills add aoe-lab/mistake-to-hook -g -a claude-code -a codex -a antigravity
 
 装到项目级时，每个客户端都要先信任该项目。
 
-**没有用真实程序测试过的：** Windows 上的所有客户端。在 Antigravity CLI 1.6.4 里，项目级 hook 能启动并收到命令，但在交互会话里拒绝和询问还没有验收。在 Linux 上，自动测试已通过，用户级 hook 能在 Claude Code 里拦住真实操作；Codex 能识别这个 skill，但它的 hook 还没有在 Linux 上测过。另外，Claude Code 和 Codex 拦截 `gh pr merge`，以及 Codex 和 pi 从用户级配置加载 hook，还没有在真实会话里验收。
+**没有用真实程序测试过的：** Windows 上的所有客户端。在 Antigravity CLI 里，hook 能拦住真实操作；在交互会话里先问你这一项还没有验收。在 Linux 上，自动测试已通过，用户级 hook 能在 Claude Code 里拦住真实操作；Codex 能识别这个 skill，但它的 hook 还没有在 Linux 上测过。另外，Claude Code 拦截 `gh pr merge`，以及 pi 从用户级配置加载 hook，还没有在真实会话里验收。
 
 ## 限制
 

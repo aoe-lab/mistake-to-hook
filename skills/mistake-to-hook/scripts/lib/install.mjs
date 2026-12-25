@@ -27,7 +27,7 @@ const records = () => readJson(inHome('installed.json'), {});
 const AFTER = {
   claude: 'New sessions use the hook. Check it with /hooks.',
   codex: 'Open /hooks in Codex and trust the new entry. Until then the hook does not run.',
-  antigravity: 'New sessions use the hook. Try it once: refusing is not confirmed in this client yet.',
+  antigravity: 'New sessions use the hook.',
   pi: 'Run /reload or start a new session.',
 };
 const PROJECT_TRUST = {
