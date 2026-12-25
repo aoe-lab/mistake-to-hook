@@ -6,5 +6,6 @@
   "license": "MIT",
   "type": "module",
   "engines": { "node": ">=22" },
-  "scripts": { "test": "node --test \"tests/**/*.test.mjs\"" }
+  "scripts": { "test": "node --test \"tests/**/*.test.mjs\"", "format": "npx -y prettier@3 --write skills/mistake-to-hook/scripts" },
+  "prettier": { "singleQuote": true, "printWidth": 140 }
 }
