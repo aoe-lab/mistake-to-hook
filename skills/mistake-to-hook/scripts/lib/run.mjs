@@ -65,15 +65,16 @@ export function overview({ ops, messages }) {
 export function saveConsent(run, { excludeClients = [], excludeProjects = [] }) {
   const records = readJson(file(run, 'records.json'));
   const covers = membership(records);
+  const gone = readJson(file(run, 'scope.json'), null)?.deleted;
   for (const p of excludeProjects)
-    if (!records.ops.concat(records.messages).some((r) => covers(r, p))) throw new Error(`no record belongs to project "${p}"`);
-  const old = readJson(file(run, 'scope.json'), null);
+    if (!gone?.excludeProjects.includes(p) && !records.ops.concat(records.messages).some((r) => covers(r, p)))
+      throw new Error(`no record belongs to project "${p}"`);
   if (
-    old?.deleted &&
-    (old.excludeClients.some((c) => !excludeClients.includes(c)) || old.excludeProjects.some((p) => !excludeProjects.includes(p)))
+    gone &&
+    (gone.excludeClients.some((c) => !excludeClients.includes(c)) || gone.excludeProjects.some((p) => !excludeProjects.includes(p)))
   )
     throw new Error('what was left out before is already deleted from this run; scan again to include it');
-  const scope = { excludeClients, excludeProjects };
+  const scope = { excludeClients, excludeProjects, ...(gone ? { deleted: gone } : {}) };
   const all = overview(records);
   if (all.length && !overview(within(records, scope)).length)
     throw new Error(
@@ -135,10 +136,13 @@ export function scoped(run) {
 /** Deletes what the user left out from the copy on this computer. Runs before the first text is read. */
 export function deleteLeftOut(run) {
   const scope = readJson(file(run, 'scope.json'), null);
-  if (!scope || scope.deleted || !(scope.excludeClients.length + scope.excludeProjects.length)) return;
+  if (!scope) return;
+  const { excludeClients, excludeProjects, deleted } = scope;
+  const count = (s) => (s ? s.excludeClients.length + s.excludeProjects.length : 0);
+  if (count(scope) === count(deleted)) return; // consent only ever adds to what is deleted
   const kept = scoped(run);
   writeFile(file(run, 'records.json'), JSON.stringify(kept));
-  writeJson(file(run, 'scope.json'), { ...scope, deleted: true });
+  writeJson(file(run, 'scope.json'), { ...scope, deleted: { excludeClients, excludeProjects } });
 }
 
 function within({ ops, messages, ...rest }, scope) {

@@ -107,8 +107,11 @@ function conversationParts({ ops, messages }) {
   return parts.sort((a, b) => b.cues / b.messages - a.cues / a.messages || b.cues - a.cues);
 }
 
+/** Keys saved before the shell's name was left out of them still match. */
+const currentKey = (key) => key.replace(/^(shell:)(?:(?:\(eval\)|zsh|bash|sh|dash)(?::\s*(?:line )?<n>)?|<path>: line <n>):\s*/, '$1');
+
 export function buildBatches(records, ignored = []) {
-  const skip = new Map(ignored.flatMap((i) => i.keys.map((k) => [k, i.title])));
+  const skip = new Map(ignored.flatMap((i) => i.keys.map((k) => [currentKey(k), i.title])));
   const groups = errorGroups(records.ops);
   const history = historyOf(records.ops);
   const errors = groups.map((g) =>

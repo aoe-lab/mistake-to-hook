@@ -187,9 +187,11 @@ test('a handler the user added to our Antigravity entry survives', async () => {
 });
 
 test('secrets in the options of common programs are masked, and the same options elsewhere are not', () => {
-  for (const c of ['aws configure set aws_secret_access_key hunter2', 'aws configure set default.aws_session_token hunter2 --profile x', 'docker login -u me -p hunter2 ghcr.io', 'docker login -phunter2', 'helm registry login r.io -u me -p "hunter2"', 'redis-cli -h db -a hunter2 ping', 'openssl enc -aes-256-cbc -k hunter2 -in f', 'openssl rsa -passin pass:hunter2 -in k', 'curl https://hooks.slack.com/services/T0/B0/hunter2 -d x', 'curl -H "X-Custom-Auth: hunter2 x" u']) {
+  for (const c of ['aws configure set aws_secret_access_key hunter2', 'aws configure set default.aws_session_token hunter2 --profile x', 'docker login -u me -p hunter2 ghcr.io', 'docker login -phunter2', 'helm registry login r.io -u me -p "hunter2"', 'redis-cli -h db -a hunter2 ping', 'openssl enc -aes-256-cbc -k hunter2 -in f', 'openssl rsa -passin pass:hunter2 -in k', 'curl https://hooks.slack.com/services/T0/B0/hunter2 -d x', 'curl -H "X-Custom-Auth: hunter2 x" u', "curl -sH 'X-Site-Key: hunter2' u", 'http --header="X-Custom-Auth: hunter2" u']) {
     const r = redact(`${c} && gh pr merge 5`); assert.ok(!r.includes('hunter2'), r); assert.match(r, /&& gh pr merge 5$/);
   }
-  for (const c of ['docker run -p 80:80 x', 'docker login ghcr.io && docker run -p 80:80 x', 'redis-cli ping; ls -a src', 'openssl x509 -in f -noout', 'aws configure set region us-east-1', 'grep "auth: none" f', 'sed -n "s/key-id: a/b/p" f']) assert.equal(redact(c), c);
+  for (const c of ['docker run -p 80:80 x', 'docker login ghcr.io && docker run -p 80:80 x', 'redis-cli ping; ls -a src', 'openssl x509 -in f -noout', 'aws configure set region us-east-1', 'grep "auth: none" f', 'sed -n "s/key-id: a/b/p" f', 'echo "primary-key: id"', 'grep "sort-key: name" file']) assert.equal(redact(c), c);
+  // The value ends where the command ends, and an escaped sign belongs to it.
+  for (const c of ['docker login -p ', 'sshpass -p ', 'tool --password ', 'curl -u ', 'redis-cli -a ']) for (const [value, rest] of [['hunter2', '&&echo next'], ['hunter2', ';echo next'], ['hunter2', '|cat'], ['p\\&hunter2', ' && echo next'], ['p\\;hunter2', ';echo next'], ['"p&hunter2"', ' next']]) { const r = redact(c + value + rest); assert.ok(!r.includes('hunter2') && r.endsWith(rest), `${c + value + rest} => ${r}`); }
   const start = performance.now(); for (const c of ['docker login ', 'redis-cli ', 'openssl ']) redact(c.repeat(20000)); assert.ok(performance.now() - start < 3000);
 });

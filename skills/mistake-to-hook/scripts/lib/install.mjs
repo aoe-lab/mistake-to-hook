@@ -137,6 +137,7 @@ const itemOf = (id, d) => ({
   types: d.types,
   sha256: sha256(d.source),
   file: `${id}.${sha256(d.source).slice(0, 12)}.js`,
+  ...(d.notReviewed ? { notReviewed: d.notReviewed } : {}),
 });
 const behaviour = ({ title, mode, kind, words, types, sha256: s }) => JSON.stringify([title, mode, kind, words ?? [], types, s]);
 const approvedFile = (sha) => inHome('approved', `${sha}.js`);
@@ -146,7 +147,7 @@ function versionOf(at, registry, id) {
   let problem;
   try {
     const { source, meta, state } = requireStage(id, ['ready', 'installed'], 'install');
-    return { from: 'draft', source, ...meta, hash: state.hash, tally: state.tally };
+    return { from: 'draft', source, ...meta, hash: state.hash, notReviewed: state.tally?.notReviewed };
   } catch (e) {
     problem = e;
   }
@@ -189,8 +190,8 @@ export function planInstall({ ids, clients, level, project }) {
       const lost = old.clients.filter((c) => !used.includes(c));
       if (lost.length) warnings.push(`"${old.title}" stops working in ${lost.join(', ')}; choose these clients too to keep it there`);
     }
-    if (meta.tally?.notReviewed)
-      warnings.push(`"${meta.title}" stops ${meta.tally.notReviewed} past operation(s) that nobody judged; it may be too broad`);
+    if (meta.notReviewed)
+      warnings.push(`"${meta.title}" stops ${meta.notReviewed} past operation(s) that nobody judged; it may be too broad`);
     if (old?.enabled === false) warnings.push(`"${old.title}" is turned off and stays off until you enable it`);
     return { id, title: meta.title, mode: meta.mode, clients: used, hash, from, changed, file: itemOf(id, meta).file, source };
   });

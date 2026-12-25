@@ -7,7 +7,7 @@ const QUOTED = String.raw`"(?:[^"\\\n]|\\.)*"|'[^'\n]*'`;
 // abc'def ghi': more quoted text belongs to the same word. After a quote that closes an outer one comes a space or one of the signs below.
 const PIECE = String.raw`"[^\s"',;:&|()<>{}\[\]\\/][^"\n]*"|'[^\s"',;:&|()<>{}\[\]\\/][^'\n]*'`;
 const VALUE = String.raw`(?:\\+"[^"\\\n]*|${QUOTED}|(?:[^\s"',;&)}\\]|,(?=[^\s"'])|\\[^\w\s"'\\]|\\ )+(?:${PIECE})*)`;
-const ARGUMENT = String.raw`(?:${QUOTED}|[^\s"']+)(?:${PIECE}|(?<=:)(?:${QUOTED})|(?<=["'])[^\s"';&|)]+)*`;
+const ARGUMENT = String.raw`(?:${QUOTED}|(?:\\.|[^\s"'\\;&|])+)(?:${PIECE}|(?<=:)(?:${QUOTED})|(?<=["'])[^\s"';&|)]+)*`;
 // The start of a curl command: quoted text, continued lines and escaped characters belong to it.
 const CURL = String.raw`\b(?:curl|wget)\b(?:\\\r?\n|\\.|${QUOTED}|[^\n|;&"'\\]){0,500}?`;
 const CHAIN = String.raw`(?:\\\r?\n|\\.|${QUOTED}|[^\n|;&"'\\]){0,500}?`; // the rest of one command up to an option
@@ -65,7 +65,7 @@ const RULES = [
     `$1${MASK}`,
   ],
   [/(\bhttps:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/)[^\s"'<>)]+/g, `$1${MASK}`],
-  [/((["'])[\w-]*-(?:auth|key)[\w-]*\s*:\s*)(?:(?!\2)[^\n])+/gi, `$1${MASK}`],
+  [/((?:\s-[a-z]*H|--header)[ \t=]*(["'])[\w-]*-(?:auth|key)[\w-]*\s*:\s*)(?:(?!\2)[^\n])+/gi, `$1${MASK}`],
 ];
 
 export function redact(text) {

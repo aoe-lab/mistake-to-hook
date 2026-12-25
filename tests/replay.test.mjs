@@ -6,7 +6,8 @@ import { replay } from '../skills/mistake-to-hook/scripts/lib/replay.mjs';
 import { tally, toJudge } from '../skills/mistake-to-hook/scripts/lib/tally.mjs';
 import { reviewMaterial } from '../skills/mistake-to-hook/scripts/lib/material.mjs';
 import { load, recordVerdict } from '../skills/mistake-to-hook/scripts/lib/review-state.mjs';
-import { planInstall } from '../skills/mistake-to-hook/scripts/lib/install.mjs';
+import { inHome } from '../skills/mistake-to-hook/scripts/lib/store.mjs';
+import { applyInstall, planInstall } from '../skills/mistake-to-hook/scripts/lib/install.mjs';
 import { saveConsent, scoped } from '../skills/mistake-to-hook/scripts/lib/run.mjs';
 import { agreedRun, draft, makeSafe, PASS, review } from './helpers/drafts.mjs';
 import { tempDir } from './helpers/install.mjs';
@@ -55,7 +56,11 @@ test('of very many hits the reviewer judges an even part, and the rest is counte
   const shown = toJudge(r.pending); assert.deepEqual([r.pending.length, shown.length, shown[0].ref, shown.at(-1).ref], [450, 200, r.pending[0].ref, r.pending[447].ref]);
   const text = fs.readFileSync(reviewMaterial(id, 'effect'), 'utf8'); assert.match(text, /part of 450 hits/); assert.ok(shown.every((p) => text.includes(`"ref":"${p.ref}"`)));
   const { tally: t } = review(id, 'effect', { ...PASS, judged: Object.fromEntries(shown.map((p) => [p.ref, 'Correct'])) }); assert.deepEqual([t.correct, t.unsure, t.notReviewed], [200, 0, 250]);
-  assert.ok(planInstall({ ids: [id], clients: ['claude'], level: 'user' }).warnings.some((w) => /250 past operation/.test(w)));
+  process.env.CLAUDE_CONFIG_DIR = tempDir(); // planning reads the settings of the client
+  try {
+    const plan = () => planInstall({ ids: [id], clients: ['claude'], level: 'user' }); const warned = (p) => p.warnings.some((w) => /250 past operation/.test(w));
+    assert.ok(warned(plan())); applyInstall(plan().plan); fs.rmSync(inHome('drafts'), { recursive: true }); assert.equal(plan().checks[0].from, 'installed'); assert.ok(warned(plan())); // a repair without the draft still says so
+  } finally { delete process.env.CLAUDE_CONFIG_DIR; }
 });
 
 test('the check never sees results or later messages', async () => {

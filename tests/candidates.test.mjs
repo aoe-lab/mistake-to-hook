@@ -190,12 +190,21 @@ test('the same shell error from two clients is one group', () => {
   assert.equal(key('/bin/bash: line 3: foo: command not found'), key('bash: foo: command not found')); assert.notEqual(key('zsh:1: command not found: foo'), zsh);
 });
 
+test('error keys that were ignored before the shell name was dropped still match', async () => {
+  for (const old of ['shell:(eval):<n>: no matches found: <pattern>', 'shell:zsh:<n>: no matches found: <pattern>', 'shell:zsh: no matches found: <pattern>', 'shell:<path>: line <n>: no matches found: <pattern>']) {
+    const h = home(); for (const s of ['s1', 's2']) claudeSession(h, s, '/p', ['x', noMatch('a*')]);
+    assert.match(renderBatch(buildBatches(scoped(await agreedRun(h)), [{ id: 'i1', title: 'glob', problem: 'p', keys: [old] }]), 1).text, /IGNORED by the user as "glob"/, old);
+  }
+});
+
 test('what the user leaves out is deleted before any text is read', async () => {
-  const h = home(); claudeSession(h, 's1', '/a', ['keep this']); claudeSession(h, 's2', '/b', ['SECRETWORD', { cmd: 'ls', out: 'x'.repeat(50) }]);
+  const h = home(); claudeSession(h, 's1', '/a', ['keep this']); claudeSession(h, 's3', '/c', ['third project']); claudeSession(h, 's2', '/b', ['SECRETWORD', { cmd: 'ls', out: 'x'.repeat(50) }]);
   process.env.MISTAKE_TO_HOOK_HOME = tempDir(); const { run, sources } = await createRun({ home: h, env: {}, days: 7 });
   assert.equal(sources.find((s) => s.project === '/b').characters, 'SECRETWORD'.length + 2 + 50); // output is counted too
   const stored = () => fs.readFileSync(inHome('runs', run, 'records.json'), 'utf8');
   saveConsent(run, { excludeProjects: ['/b'] }); assert.match(stored(), /SECRETWORD/); saveConsent(run, {}); saveConsent(run, { excludeProjects: ['/b'] }); // still possible to change one's mind
-  deleteLeftOut(run); assert.doesNotMatch(stored(), /SECRETWORD/); assert.match(stored(), /keep this/); deleteLeftOut(run);
-  assert.throws(() => saveConsent(run, {}), /scan again/); assert.equal(scoped(run).messages.length, 1);
+  deleteLeftOut(run); assert.doesNotMatch(stored(), /SECRETWORD/); assert.match(stored(), /third project/); assert.match(stored(), /keep this/); deleteLeftOut(run);
+  assert.throws(() => saveConsent(run, {}), /scan again/); assert.equal(scoped(run).messages.length, 2);
+  saveConsent(run, { excludeProjects: ['/b'] }); assert.throws(() => saveConsent(run, {}), /scan again/); // repeating the same answer forgets nothing
+  saveConsent(run, { excludeProjects: ['/b', '/c'] }); deleteLeftOut(run); assert.doesNotMatch(stored(), /third project/); assert.throws(() => saveConsent(run, { excludeProjects: ['/b'] }), /scan again/);
 });
